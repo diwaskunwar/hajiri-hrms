@@ -1,0 +1,519 @@
+"""Payroll tables. Generated from the SQL schema, then edited by hand.
+
+Foreign keys use DO_NOTHING: the database enforces ON DELETE (cascade, set null or restrict) itself.
+"""
+from django.contrib.postgres.fields import ArrayField, DateRangeField
+from django.db import models
+from django.db.models.functions import Now
+
+from .base import CompanyQuerySet
+
+
+class BankFile(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='bank_files')
+    bank_code = models.TextField()
+    format = models.TextField()
+    filename = models.TextField()
+    content = models.TextField()
+    checksum = models.TextField()
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='bank_files_as_created_by', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'run__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'bank_file'
+
+    def __str__(self):
+        return str(self.filename)
+
+
+class Loan(models.Model):
+    class Kind(models.TextChoices):
+        LOAN = 'loan', 'Loan'
+        ADVANCE = 'advance', 'Advance'
+
+    class Status(models.TextChoices):
+        ACTIVE = 'active', 'Active'
+        CLOSED = 'closed', 'Closed'
+        PAUSED = 'paused', 'Paused'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='loans')
+    kind = models.TextField(choices=Kind, db_default='loan')
+    principal = models.DecimalField(max_digits=14, decimal_places=2)
+    emi = models.DecimalField(max_digits=14, decimal_places=2)
+    start_bs_year = models.SmallIntegerField()
+    start_bs_month = models.SmallIntegerField()
+    installments = models.IntegerField()
+    status = models.TextField(choices=Status, db_default='active')
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='loans_as_created_by', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'loan'
+
+    def __str__(self):
+        return f'Loan {self.id}'
+
+
+class LoanInstallment(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    loan = models.ForeignKey(Loan, models.DO_NOTHING, related_name='loan_installments')
+    payslip = models.ForeignKey('Payslip', models.DO_NOTHING, related_name='loan_installments')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+
+    company_scope = 'loan__employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'loan_installment'
+        unique_together = (('loan', 'payslip'),)
+
+    def __str__(self):
+        return f'LoanInstallment {self.id}'
+
+
+class PayrollHold(models.Model):
+    class ReleaseMode(models.TextChoices):
+        PAYROLL = 'payroll', 'Payroll'
+        OUTSIDE = 'outside', 'Outside'
+
+    class Status(models.TextChoices):
+        HELD = 'held', 'Held'
+        RELEASING = 'releasing', 'Releasing'
+        RELEASED = 'released', 'Released'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='payroll_holds')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='payroll_holds')
+    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='payroll_holds_as_run')
+    amount = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    reason = models.TextField()
+    status = models.TextField(choices=Status, db_default='held')
+    release_mode = models.TextField(choices=ReleaseMode, blank=True, null=True)
+    release_run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='payroll_holds_as_release_run', blank=True, null=True)
+    release_note = models.TextField(blank=True, null=True)
+    held_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='payroll_holds_as_held_by', db_column='held_by', blank=True, null=True)
+    held_at = models.DateTimeField(db_default=Now())
+    released_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='payroll_holds_as_released_by', db_column='released_by', blank=True, null=True)
+    released_at = models.DateTimeField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'payroll_hold'
+        unique_together = (('run', 'employee'),)
+
+    def __str__(self):
+        return f'PayrollHold {self.id}'
+
+
+class PayrollInput(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='payroll_inputs')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='payroll_inputs')
+    component_code = models.TextField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='payroll_inputs_as_created_by', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'payroll_input'
+
+    def __str__(self):
+        return f'PayrollInput {self.id}'
+
+
+class PayrollOpeningBalance(models.Model):
+    class Source(models.TextChoices):
+        PREVIOUS_EMPLOYER = 'previous_employer', 'Previous employer'
+        GO_LIVE = 'go_live', 'Go live'
+        OTHER = 'other', 'Other'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='payroll_opening_balances')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='payroll_opening_balances')
+    fiscal_year_start = models.IntegerField()
+    gross = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    taxable = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    tds_paid = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    retirement_employee = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    retirement_employer = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    festival_paid = models.BooleanField(db_default=False)
+    months = models.SmallIntegerField(db_default=0)
+    source = models.TextField(choices=Source, db_default='previous_employer')
+    note = models.TextField(blank=True, null=True)
+    updated_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='payroll_opening_balances_as_updated_by', db_column='updated_by', blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'payroll_opening_balance'
+        unique_together = (('employee', 'fiscal_year_start'),)
+
+    def __str__(self):
+        return f'PayrollOpeningBalance {self.id}'
+
+
+class PayrollPeriod(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='payroll_periods')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    start_ad = models.DateField()
+    end_ad = models.DateField()
+    days = models.SmallIntegerField()
+    attendance_locked_at = models.DateTimeField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'payroll_period'
+        unique_together = (('company', 'bs_year', 'bs_month'),)
+
+    def __str__(self):
+        return f'PayrollPeriod {self.id}'
+
+
+class PayrollRun(models.Model):
+    class RunType(models.TextChoices):
+        REGULAR = 'regular', 'Regular'
+        OFF_CYCLE = 'off_cycle', 'Off cycle'
+        ARREARS = 'arrears', 'Arrears'
+        SUPPLEMENTARY = 'supplementary', 'Supplementary'
+        FINAL_SETTLEMENT = 'final_settlement', 'Final settlement'
+        BONUS = 'bonus', 'Bonus'
+
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        PREFLIGHT_FAILED = 'preflight_failed', 'Preflight failed'
+        COMPUTED = 'computed', 'Computed'
+        REVIEWED = 'reviewed', 'Reviewed'
+        APPROVED = 'approved', 'Approved'
+        LOCKED = 'locked', 'Locked'
+        DISBURSED = 'disbursed', 'Disbursed'
+        FILED = 'filed', 'Filed'
+        # Withdrawn before lock (with a reason, audited); its payslips are removed and it pays nobody.
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='payroll_runs')
+    period = models.ForeignKey(PayrollPeriod, models.DO_NOTHING, related_name='payroll_runs')
+    run_type = models.TextField(choices=RunType, db_default='regular')
+    status = models.TextField(choices=Status, db_default='draft')
+    rounding_policy = models.TextField(db_default='half_up_rupee')
+    references_run = models.ForeignKey('self', models.DO_NOTHING, related_name='payroll_runs_as_references_run', blank=True, null=True)
+    preflight = models.JSONField(blank=True, null=True)
+    variance = models.JSONField(blank=True, null=True)
+    maker = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='payroll_runs_as_maker', blank=True, null=True)
+    checker = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='payroll_runs_as_checker', blank=True, null=True)
+    approval_signature = models.TextField(blank=True, null=True)
+    computed_at = models.DateTimeField(blank=True, null=True)
+    reviewed_at = models.DateTimeField(blank=True, null=True)
+    approved_at = models.DateTimeField(blank=True, null=True)
+    locked_at = models.DateTimeField(blank=True, null=True)
+    disbursed_at = models.DateTimeField(blank=True, null=True)
+    filed_at = models.DateTimeField(blank=True, null=True)
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    params = models.JSONField(db_default={})
+    totals = models.JSONField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'payroll_run'
+
+    def __str__(self):
+        return f'PayrollRun {self.id}'
+
+
+class Payslip(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    run = models.ForeignKey(PayrollRun, models.DO_NOTHING, related_name='payslips')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='payslips')
+    inputs_snapshot = models.JSONField()
+    rule_version_ids = ArrayField(models.UUIDField(), db_default=[])
+    bs_days_in_month = models.SmallIntegerField()
+    paid_days = models.DecimalField(max_digits=6, decimal_places=2)
+    lop_days = models.DecimalField(max_digits=6, decimal_places=2, db_default=0)
+    ot_hours = models.DecimalField(max_digits=8, decimal_places=2, db_default=0)
+    gross = models.DecimalField(max_digits=14, decimal_places=2)
+    taxable = models.DecimalField(max_digits=14, decimal_places=2)
+    tds = models.DecimalField(max_digits=14, decimal_places=2)
+    employee_statutory = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    employer_statutory = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    total_deductions = models.DecimalField(max_digits=14, decimal_places=2)
+    net = models.DecimalField(max_digits=14, decimal_places=2)
+    ytd = models.JSONField(db_default={})
+    explain = models.JSONField(db_default=[])
+    flags = models.JSONField(db_default=[])
+    published_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'payslip'
+        unique_together = (('run', 'employee'),)
+
+    def __str__(self):
+        return f'Payslip {self.id}'
+
+
+class PayslipLine(models.Model):
+    class Type(models.TextChoices):
+        EARNING = 'earning', 'Earning'
+        DEDUCTION = 'deduction', 'Deduction'
+        EMPLOYER_CONTRIBUTION = 'employer_contribution', 'Employer contribution'
+        STATISTICAL = 'statistical', 'Statistical'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    payslip = models.ForeignKey(Payslip, models.DO_NOTHING, related_name='payslip_lines')
+    component_code = models.TextField()
+    type = models.TextField(choices=Type)
+    name_en = models.TextField()
+    name_ne = models.TextField(blank=True, null=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    basis = models.JSONField(blank=True, null=True)
+    sort_order = models.IntegerField(db_default=0)
+
+    company_scope = 'payslip__employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'payslip_line'
+
+    def __str__(self):
+        return str(self.name_en)
+
+
+WAGE_BASIS = [('monthly', 'Monthly salary'), ('daily', 'Daily wage'), ('hourly', 'Hourly wage')]
+
+
+class SalaryAssignment(models.Model):
+    pk = models.CompositePrimaryKey('employee_id', 'valid')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='salary_assignments')
+    structure_version = models.ForeignKey('SalaryStructureVersion', models.DO_NOTHING, related_name='salary_assignments')
+    valid = DateRangeField()
+    base_amounts = models.JSONField()
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='salary_assignments_as_created_by', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    # A daily or hourly wage: BASIC is wage_rate times the days or hours paid.
+    wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
+    wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_assignment'
+
+    def __str__(self):
+        return f'SalaryAssignment {self.pk}'
+
+
+class SalaryAssignmentHistory(models.Model):
+    """
+    A salary assignment as it was before a later one replaced it.
+    salary_assignment holds the timeline in force. A new assignment that starts on or before an existing one supersedes
+    it, and the one in force on the new start date is closed the day before; in both cases the row exactly as it was is
+    kept here, with who replaced it, when, from which date and through which approval. Append-only: a trigger refuses
+    UPDATE and DELETE.
+    """
+    class Change(models.TextChoices):
+        SUPERSEDED = 'superseded', 'Superseded'
+        CLOSED = 'closed', 'Closed'
+
+    id = models.BigAutoField(primary_key=True)
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='salary_assignment_history')
+    structure_version = models.ForeignKey('SalaryStructureVersion', models.DO_NOTHING, related_name='salary_assignment_history')
+    valid = DateRangeField()
+    base_amounts = models.JSONField()
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField()
+    change = models.TextField(choices=Change)
+    # A closed assignment's range after the change; NULL for a superseded one.
+    valid_after = DateRangeField(blank=True, null=True)
+    replaced_from = models.DateField()
+    changed_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='changed_by', blank=True, null=True)
+    changed_at = models.DateTimeField(db_default=Now())
+    request_id = models.UUIDField(blank=True, null=True)
+    wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
+    wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_assignment_history'
+        indexes = [models.Index(fields=['employee', 'changed_at'], name='salary_assignment_history_idx')]
+
+    def __str__(self):
+        return f'SalaryAssignmentHistory {self.pk}'
+
+
+class SalaryComponent(models.Model):
+    class Rounding(models.TextChoices):
+        PAISA = 'paisa', 'Paisa'
+        RUPEE = 'rupee', 'Rupee'
+
+    class Type(models.TextChoices):
+        EARNING = 'earning', 'Earning'
+        DEDUCTION = 'deduction', 'Deduction'
+        EMPLOYER_CONTRIBUTION = 'employer_contribution', 'Employer contribution'
+        STATISTICAL = 'statistical', 'Statistical'
+
+    pk = models.CompositePrimaryKey('company_id', 'code')
+    code = models.TextField()
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='salary_components')
+    name_en = models.TextField()
+    name_ne = models.TextField(blank=True, null=True)
+    type = models.TextField(choices=Type)
+    formula = models.TextField(blank=True, null=True)
+    condition = models.TextField(blank=True, null=True)
+    depends_on_payment_days = models.BooleanField(db_default=False)
+    taxable = models.BooleanField(db_default=True)
+    statutory = models.BooleanField(db_default=False)
+    rounding = models.TextField(choices=Rounding, db_default='paisa')
+    sort_order = models.IntegerField(db_default=0)
+    active = models.BooleanField(db_default=True)
+    # An earning that may carry a negative one-time amount: a reversal or recovery line that reduces gross and taxable
+    # pay (ARREARS by default). Statutory components never do.
+    allow_negative = models.BooleanField(db_default=False)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_component'
+
+    def __str__(self):
+        return str(self.name_en)
+
+
+class SalaryStructure(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='salary_structures')
+    code = models.TextField()
+    name_en = models.TextField()
+    name_ne = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_structure'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return str(self.name_en)
+
+
+class SalaryStructureVersion(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    structure = models.ForeignKey(SalaryStructure, models.DO_NOTHING, related_name='salary_structure_versions')
+    version = models.IntegerField()
+    components = models.JSONField()
+    frozen_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'structure__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_structure_version'
+        unique_together = (('structure', 'version'),)
+
+    def __str__(self):
+        return f'SalaryStructureVersion {self.id}'
+
+
+class TaxDeclaration(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        SUBMITTED = 'submitted', 'Submitted'
+        VERIFIED = 'verified', 'Verified'
+        REJECTED = 'rejected', 'Rejected'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='tax_declarations')
+    fiscal_year_start = models.IntegerField()
+    life_premium = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    health_premium = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    cit_monthly = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    medical_cost = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    other_retirement_annual = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    status = models.TextField(choices=Status, db_default='draft')
+    verified_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='tax_declarations_as_verified_by', db_column='verified_by', blank=True, null=True)
+    verified_at = models.DateTimeField(blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+    donation = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    cit_from_month = models.SmallIntegerField(blank=True, null=True)
+    cit_prev_monthly = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'tax_declaration'
+        unique_together = (('employee', 'fiscal_year_start'),)
+
+    def __str__(self):
+        return f'TaxDeclaration {self.id}'
+
+
+class TaxDeclarationRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='tax_declaration_requests')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='tax_declaration_requests')
+    fiscal_year_start = models.IntegerField()
+    life_premium = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    health_premium = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    cit_monthly = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    medical_cost = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    other_retirement_annual = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    note = models.TextField(blank=True, null=True)
+    proof_file_ids = ArrayField(models.UUIDField(), db_default=[])
+    status = models.TextField(choices=Status, db_default='pending')
+    workflow_instance_id = models.UUIDField(blank=True, null=True)
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='tax_declaration_requests_as_created_by', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    decided_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='tax_declaration_requests_as_decided_by', db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_note = models.TextField(blank=True, null=True)
+    donation = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'tax_declaration_request'
+        unique_together = (('employee', 'fiscal_year_start'),)
+
+    def __str__(self):
+        return f'TaxDeclarationRequest {self.id}'

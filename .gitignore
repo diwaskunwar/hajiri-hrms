@@ -1,0 +1,30 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+/staticfiles/
+
+# Node, and the web app's build
+node_modules/
+frontend/dist/
+
+# local configuration and secrets
+.env
+.env.*
+!.env.example
+gateway.env
+
+# runtime
+logs/
+*.log
+/data/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

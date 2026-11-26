@@ -1,0 +1,46 @@
+from django.urls import path
+
+# JSON API (TS: /api/v1/performance/...), called by the React app with the cookie session.
+from . import api
+
+_API = 'api/v1/performance/'
+urlpatterns = [
+    path(f'{_API}departments', api.DepartmentsView.as_view(), name='api-departments'),
+    path(f'{_API}colleagues', api.ColleaguesView.as_view(), name='api-colleagues'),
+    path(f'{_API}goals', api.GoalsView.as_view(), name='api-goals'),
+    path(f'{_API}goals/<str:goal_id>', api.GoalView.as_view(), name='api-goal'),
+    path(f'{_API}goals/<str:goal_id>/key-results', api.GoalKeyResultsView.as_view(), name='api-goal-key-results'),
+    path(f'{_API}goals/<str:goal_id>/checkins', api.GoalCheckinsView.as_view(), name='api-goal-checkins'),
+    path(f'{_API}key-results/<str:kr_id>', api.KeyResultView.as_view(), name='api-key-result'),
+    path(f'{_API}kpis', api.KpisView.as_view(), name='api-kpis'),
+    path(f'{_API}kpis/<str:kpi_id>', api.KpiView.as_view(), name='api-kpi'),
+    path(f'{_API}kpis/<str:kpi_id>/apply', api.KpiApplyView.as_view(), name='api-kpi-apply'),
+    path(f'{_API}competencies', api.CompetenciesView.as_view(), name='api-competencies'),
+    path(f'{_API}competencies/<str:comp_id>', api.CompetencyView.as_view(), name='api-competency'),
+    path(f'{_API}cycles', api.CyclesView.as_view(), name='api-cycles'),
+    path(f'{_API}cycles/<str:cycle_id>', api.CycleView.as_view(), name='api-cycle'),
+    path(f'{_API}cycles/<str:cycle_id>/launch', api.CycleLaunchView.as_view(), name='api-cycle-launch'),
+    path(f'{_API}cycles/<str:cycle_id>/advance', api.CycleAdvanceView.as_view(), name='api-cycle-advance'),
+    path(f'{_API}cycles/<str:cycle_id>/calibration', api.CycleCalibrationView.as_view(), name='api-cycle-calibration'),
+    path(f'{_API}reviews', api.ReviewsView.as_view(), name='api-reviews'),
+    path(f'{_API}reviews/<str:review_id>', api.ReviewView.as_view(), name='api-review'),
+    path(f'{_API}reviews/<str:review_id>/self', api.ReviewSelfView.as_view(), name='api-review-self'),
+    path(f'{_API}reviews/<str:review_id>/manager', api.ReviewManagerView.as_view(), name='api-review-manager'),
+    path(f'{_API}reviews/<str:review_id>/calibrate', api.ReviewCalibrateView.as_view(), name='api-review-calibrate'),
+    path(f'{_API}reviews/<str:review_id>/acknowledge', api.ReviewAcknowledgeView.as_view(), name='api-review-acknowledge'),
+    path(f'{_API}reviews/<str:review_id>/peers', api.ReviewPeersView.as_view(), name='api-review-peers'),
+    path(f'{_API}reviews/<str:review_id>/print', api.ReviewPrintView.as_view(), name='api-review-print'),
+    path(f'{_API}peers/<str:peer_id>', api.PeerView.as_view(), name='api-peer'),
+    path(f'{_API}peers/<str:peer_id>/decision', api.PeerDecisionView.as_view(), name='api-peer-decision'),
+    path(f'{_API}peer-requests', api.PeerRequestsView.as_view(), name='api-peer-requests'),
+    path(f'{_API}journal', api.JournalView.as_view(), name='api-journal'),
+    path(f'{_API}journal/<str:entry_id>', api.JournalEntryView.as_view(), name='api-journal-entry'),
+    path(f'{_API}feedback', api.FeedbackView.as_view(), name='api-feedback'),
+    path(f'{_API}feedback/requests', api.FeedbackRequestsView.as_view(), name='api-feedback-requests'),
+    path(f'{_API}feedback/<str:feedback_id>', api.FeedbackItemView.as_view(), name='api-feedback-item'),
+    path(f'{_API}feedback/<str:feedback_id>/decline', api.FeedbackDeclineView.as_view(), name='api-feedback-decline'),
+    path(f'{_API}one-on-ones', api.MeetingsView.as_view(), name='api-meetings'),
+    path(f'{_API}one-on-ones/<str:meeting_id>', api.MeetingView.as_view(), name='api-meeting'),
+    path(f'{_API}one-on-ones/<str:meeting_id>/items', api.MeetingItemsView.as_view(), name='api-meeting-items'),
+    path(f'{_API}one-on-one-items/<str:item_id>', api.MeetingItemView.as_view(), name='api-meeting-item'),
+]
