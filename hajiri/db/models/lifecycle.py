@@ -129,6 +129,9 @@ class ExitInterviewQuestion(models.Model):
         return str(self.question)
 
 
+REQUIREMENTS = [('none', 'Tick off'), ('upload', 'Upload a file'), ('acknowledge', 'Read and acknowledge')]
+
+
 class LifecycleCase(models.Model):
     class Kind(models.TextChoices):
         ONBOARDING = 'onboarding', 'Onboarding'
@@ -147,6 +150,8 @@ class LifecycleCase(models.Model):
     anchor_date = models.DateField()
     status = models.TextField(choices=Status, db_default='active')
     exit_id = models.UUIDField(blank=True, null=True)
+    # A colleague who helps the new joiner settle in (0047_talent); tasks for 'buddy' are theirs.
+    buddy_employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='lifecycle_cases_as_buddy', blank=True, null=True)
     started_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='lifecycle_cases_as_started_by', db_column='started_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     completed_at = models.DateTimeField(blank=True, null=True)
@@ -186,6 +191,8 @@ class LifecycleTask(models.Model):
         MANAGER = 'manager', 'Manager'
         EMPLOYEE = 'employee', 'Employee'
         USER = 'user', 'User'
+        # The onboarding buddy named on the case (0047_talent).
+        BUDDY = 'buddy', 'Buddy'
 
     class Status(models.TextChoices):
         OPEN = 'open', 'Open'
@@ -209,6 +216,10 @@ class LifecycleTask(models.Model):
     done_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='lifecycle_tasks_as_done_by', db_column='done_by', blank=True, null=True)
     done_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # What closing the task needs (0047_talent): a file uploaded as proof, or the person's acknowledgement.
+    requirement = models.TextField(choices=REQUIREMENTS, db_default='none')
+    proof_file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='lifecycle_tasks', blank=True, null=True)
+    acknowledged_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -271,6 +282,8 @@ class LifecycleTemplateTask(models.Model):
         MANAGER = 'manager', 'Manager'
         EMPLOYEE = 'employee', 'Employee'
         USER = 'user', 'User'
+        # The onboarding buddy named on the case (0047_talent).
+        BUDDY = 'buddy', 'Buddy'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     template = models.ForeignKey(LifecycleTemplate, models.DO_NOTHING, related_name='lifecycle_template_tasks')
@@ -282,6 +295,7 @@ class LifecycleTemplateTask(models.Model):
     assignee_user = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='lifecycle_template_tasks_as_assignee', blank=True, null=True)
     due_offset_days = models.SmallIntegerField(db_default=0)
     link = models.TextField(blank=True, null=True)
+    requirement = models.TextField(choices=REQUIREMENTS, db_default='none')
 
     company_scope = 'template__company'
     objects = CompanyQuerySet.as_manager()

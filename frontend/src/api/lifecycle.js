@@ -12,6 +12,7 @@ export const lifecycle = {
   cancelCase: (id) => post(`/lifecycle/cases/${id}/cancel`),
   addTask: (caseId, b) => post(`/lifecycle/cases/${caseId}/tasks`, b),
   updateTask: (id, b) => patch(`/lifecycle/tasks/${id}`, b),
+  setBuddy: (caseId, employeeId) => put(`/lifecycle/cases/${caseId}/buddy`, { employeeId }),
   comments: (taskId) => get(`/lifecycle/tasks/${taskId}/comments`),
   addComment: (taskId, body) => post(`/lifecycle/tasks/${taskId}/comments`, { body }),
   myTasks: () => get('/lifecycle/my-tasks'),
@@ -50,7 +51,8 @@ export const EXIT_KIND_LABEL = {
   death: 'Death',
   other: 'Other',
 };
-export const ASSIGNEE_LABEL = { hr: 'HR', manager: 'Manager', employee: 'Employee', user: 'Named person' };
+export const ASSIGNEE_LABEL = { hr: 'HR', manager: 'Manager', employee: 'Employee', buddy: 'Buddy', user: 'Named person' };
+export const REQUIREMENT_LABEL = { none: 'Tick off', upload: 'Upload needed', acknowledge: 'Acknowledge' };
 export const RESIGN_REASONS = [
   'Better pay',
   'Career growth',

@@ -23,4 +23,29 @@ export const tasks = {
   attachmentUrl: (attId) => `/api/v1/tasks/attachments/${attId}/file`,
   todo: () => get('/tasks/my/todo'),
   report: (boardId) => get(`/tasks/reports/boards/${boardId}`),
+  watch: (id) => post(`/tasks/${id}/watch`),
+  unwatch: (id) => del(`/tasks/${id}/watch`),
+  logTime: (id, b) => post(`/tasks/${id}/time`, b),
+  calendar: (from, to) => get('/tasks/my/calendar', { from, to }),
+  templates: (boardId) => get('/tasks/templates', boardId ? { board: boardId } : {}),
+  createTemplate: (boardId, b) => post(`/tasks/templates${boardId ? `?board=${boardId}` : ''}`, b),
+  removeTemplate: (id) => del(`/tasks/templates/${id}`),
+  fromTemplate: (boardId, templateId, b) => post(`/tasks/boards/${boardId}/from-template/${templateId}`, b),
 };
+
+export const REPEAT_LABEL = { daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
+
+/** A comment's text with @[Name](id) mentions as parts: strings and {mention: name}. */
+export function commentParts(body) {
+  const out = [];
+  const re = /@\[([^\]]{1,80})\]\(([0-9a-fA-F-]{36})\)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(body))) {
+    if (m.index > last) out.push(body.slice(last, m.index));
+    out.push({ mention: m[1] });
+    last = m.index + m[0].length;
+  }
+  if (last < body.length) out.push(body.slice(last));
+  return out;
+}

@@ -1,4 +1,4 @@
-"""Printable A4 offer letter in the CoreValley style, drawn from
+"""Printable A4 offer letter in the Hajiri house style, drawn from
 the auto-escaped template hiring/print/offer_letter.html."""
 from __future__ import annotations
 

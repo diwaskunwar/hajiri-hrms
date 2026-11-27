@@ -426,6 +426,7 @@ class RateLimitEvent(models.Model):
         KIOSK_PIN = 'kiosk_pin', 'Wrong kiosk PINs for one employee at one kiosk'
         PASSWORD_RESET = 'password_reset', 'Password reset requests and failed reset links'
         REAUTH = 'reauth', 'Wrong current password or code while signed in'
+        PREBOARDING = 'preboarding', 'Pre-boarding link requests from one network'
 
     id = models.BigAutoField(primary_key=True)
     scope = models.TextField(choices=Scope)

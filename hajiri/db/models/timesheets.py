@@ -66,6 +66,8 @@ class TimeEntry(models.Model):
     billable = models.BooleanField(db_default=False)
     source = models.TextField(choices=Source)
     auto_stopped = models.BooleanField(db_default=False)
+    # The task the time was spent on (0048_work).
+    task = models.ForeignKey('hajiri.Task', models.DO_NOTHING, related_name='time_entries', blank=True, null=True)
     created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='time_entries_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())

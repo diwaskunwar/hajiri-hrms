@@ -31,6 +31,15 @@ class Task(models.Model):
     archived_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
+    # Work tracking (0048_work): a subtask's parent (same board), a start date for the calendar, a repeat rule
+    # ({freq: daily|weekly|monthly, interval}; completing the task makes the next one), the series it belongs to,
+    # and links to a performance goal and a timesheet project.
+    parent = models.ForeignKey('self', models.DO_NOTHING, related_name='subtasks', blank=True, null=True)
+    start_date = models.DateField(blank=True, null=True)
+    recurrence = models.JSONField(blank=True, null=True)
+    series_id = models.UUIDField(blank=True, null=True)
+    goal = models.ForeignKey('hajiri.PerfGoal', models.DO_NOTHING, related_name='tasks', blank=True, null=True)
+    project = models.ForeignKey('hajiri.TimeProject', models.DO_NOTHING, related_name='tasks', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -139,6 +148,8 @@ class TaskComment(models.Model):
     user = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='task_comments')
     body = models.TextField()
     created_at = models.DateTimeField(db_default=Now())
+    # People @mentioned in the comment (0048_work): notified and made watchers.
+    mentions = ArrayField(models.UUIDField(), db_default=[])
 
     company_scope = 'task__company'
     objects = CompanyQuerySet.as_manager()
@@ -165,3 +176,47 @@ class TaskReminderSent(models.Model):
 
     def __str__(self):
         return f'TaskReminderSent {self.pk}'
+
+
+class TaskWatcher(models.Model):
+    """Someone following a task (0048_work): told about comments and completion."""
+    pk = models.CompositePrimaryKey('task_id', 'user_id')
+    task = models.ForeignKey(Task, models.DO_NOTHING, related_name='watchers')
+    user = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='watched_tasks')
+    added_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'task__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'task_watcher'
+
+    def __str__(self):
+        return f'TaskWatcher {self.pk}'
+
+
+class TaskTemplate(models.Model):
+    """A reusable task (0048_work): title, description, priority, labels, checklist, subtasks and repeat rule. A board
+    template belongs to one board; one without a board is the company's."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='task_templates')
+    board = models.ForeignKey(TaskBoard, models.DO_NOTHING, related_name='templates', blank=True, null=True)
+    name = models.TextField()
+    title = models.TextField()
+    description = models.TextField(blank=True, null=True)
+    priority = models.TextField(choices=Task.Priority, db_default='normal')
+    labels = ArrayField(models.TextField(), db_default=[])
+    checklist = models.JSONField(db_default=models.Value([], output_field=models.JSONField()))
+    subtasks = models.JSONField(db_default=models.Value([], output_field=models.JSONField()))
+    recurrence = models.JSONField(blank=True, null=True)
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'task_template'
+
+    def __str__(self):
+        return str(self.name)

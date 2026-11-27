@@ -48,6 +48,11 @@ urlpatterns = [
     path('', include(('hajiri.home.urls', 'home'))),
     path('', include(('hajiri.workforce.urls', 'workforce'))),
     path('', include(('hajiri.contractors.urls', 'contractors'))),
+    path('', include(('hajiri.esign.urls', 'esign'))),
+    path('', include(('hajiri.finance.urls', 'finance'))),
+    path('', include(('hajiri.jobs.urls', 'jobs'))),
+    path('', include(('hajiri.talent.urls', 'talent'))),
+    path('', include(('hajiri.preferences.urls', 'preferences'))),
     path('', include(('hajiri.privacy.urls', 'privacy'))),
     # The React app: every address outside /api/ and /static/ (TS: app.get(/^\/(?!api\/|health).*/, index.html)).
     # A clock-in device pointed at the web port by mistake gets a 404, not the app's HTML (its routes live on the

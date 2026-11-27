@@ -18,6 +18,7 @@ import {
 import { IconNotebook, IconPlus, IconTargetArrow, IconTrash } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
+import { jobs } from '../../api/jobs';
 import { performance as perfApi } from '../../api/performance';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -211,6 +212,9 @@ const MEASURES = [
 
 function KpiLibrary() {
   const q = useQuery(() => perfApi.kpis(), []);
+  // Job families from the jobs catalogue (HR and payroll can read it); without access the field is left out.
+  const fams = useQuery(() => jobs.catalogue().catch(() => ({ families: [] })), []);
+  const families = (fams.data?.families ?? []).filter((f) => f.active);
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -219,6 +223,7 @@ function KpiLibrary() {
     try {
       const body = {
         designation: edit.designation || null,
+        familyId: edit.family_id || null,
         title: edit.title,
         description: edit.description || null,
         measure: edit.measure ?? 'number',
@@ -240,7 +245,7 @@ function KpiLibrary() {
   return (
     <Stack gap="md">
       <SectionTitle
-        hint="Standard measures per designation. Employees and managers turn them into goals with one click."
+        hint="Standard measures per job family or designation. Employees and managers turn them into goals with one click."
         actions={
           <Button
             size="xs"
@@ -278,7 +283,11 @@ function KpiLibrary() {
               </div>
             ),
           },
-          { key: 'designation', header: 'Designation', render: (k) => <Text size="sm">{k.designation ?? 'Everyone'}</Text> },
+          {
+            key: 'designation',
+            header: 'For',
+            render: (k) => <Text size="sm">{k.family_name ? `${k.family_name} family` : (k.designation ?? 'Everyone')}</Text>,
+          },
           {
             key: 'target',
             header: 'Default target',
@@ -325,6 +334,16 @@ function KpiLibrary() {
                 setEdit((x) => x && { ...x, description: v });
               }}
             />
+            {families.length ? (
+              <Select
+                label="Job family"
+                description="Everyone whose designation is in this family sees it"
+                clearable
+                data={families.map((f) => ({ value: f.id, label: f.nameEn }))}
+                value={edit.family_id ?? null}
+                onChange={(v) => setEdit((x) => x && { ...x, family_id: v })}
+              />
+            ) : null}
             <TextInput
               label="Designation"
               description="Leave empty for everyone"

@@ -8,7 +8,7 @@ from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from hajiri.core.api import HasRole, SameOriginAuthentication
+from hajiri.core.api import HasRole, IsSignedIn, SameOriginAuthentication
 from hajiri.core.validation import validate
 
 from . import service
@@ -95,3 +95,92 @@ class SavedReportRunView(_Api):
     def get(self, request, id):
         out = service.run_saved(request.user, id, csv=_wants_csv(request))
         return out if not isinstance(out, dict) else Response(out)
+
+
+# ---------------------------------------------------------------- scheduled reports (schedules.py)
+
+def _schedule_body(data) -> dict:
+    from rest_framework import serializers as s
+
+    from hajiri.core.validation import plain, validate
+    from hajiri.people.serializers import StrictSerializer as Strict
+
+    class ScheduleIn(Strict):
+        reportId = s.UUIDField()
+        frequency = s.ChoiceField(('daily', 'weekly', 'monthly'))
+        weekday = s.IntegerField(min_value=0, max_value=6, required=False, allow_null=True)
+        dayOfMonth = s.IntegerField(min_value=1, max_value=28, required=False, allow_null=True)
+        recipients = s.ListField(child=s.UUIDField(), min_length=1, max_length=50)
+        active = s.BooleanField(required=False, default=True)
+    return plain(validate(ScheduleIn, data))
+
+
+class SchedulesView(APIView):
+    authentication_classes = [SameOriginAuthentication]
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='reports_schedules', responses=dict)
+    def get(self, request):
+        from . import schedules
+        return Response(schedules.list_schedules(request.user))
+
+    @extend_schema(operation_id='reports_schedule_create', request=dict, responses={201: dict})
+    def post(self, request):
+        from . import schedules
+        return Response(schedules.save(request.user, _schedule_body(request.data)), status=201)
+
+
+class ScheduleView(APIView):
+    authentication_classes = [SameOriginAuthentication]
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='reports_schedule_update', request=dict, responses=dict)
+    def put(self, request, id):
+        from . import schedules
+        return Response(schedules.save(request.user, _schedule_body(request.data), id))
+
+    @extend_schema(operation_id='reports_schedule_delete', responses=dict)
+    def delete(self, request, id):
+        from . import schedules
+        return Response(schedules.delete(request.user, id))
+
+
+class ScheduleRunView(APIView):
+    authentication_classes = [SameOriginAuthentication]
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='reports_schedule_run', request=None, responses=dict)
+    def post(self, request, id):
+        from hajiri.core.auth import company_id_of, has_role
+        from hajiri.core.errors import ForbiddenError, NotFoundError
+        from hajiri.db.models import ReportSchedule
+
+        from . import schedules
+        if not has_role(request.user, 'hr'):
+            raise ForbiddenError('Scheduled reports are set up by HR.')
+        if not ReportSchedule.objects.for_company(company_id_of(request.user)).filter(pk=id).exists():
+            raise NotFoundError('schedule not found')
+        ok = schedules.run_one(id)
+        return Response({'sent': ok, **schedules.list_schedules(request.user)})
+
+
+class ScheduleFileView(APIView):
+    authentication_classes = [SameOriginAuthentication]
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='reports_schedule_file', responses=bytes)
+    def get(self, request, id):
+        from hajiri.files.store import stored_file_response
+
+        from . import schedules
+        return stored_file_response(schedules.latest_file(request.user, id), download=True)
+
+
+class SchedulesMineView(APIView):
+    authentication_classes = [SameOriginAuthentication]
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='reports_schedules_mine', responses=dict)
+    def get(self, request):
+        from . import schedules
+        return Response(schedules.sent_to_me(request.user))

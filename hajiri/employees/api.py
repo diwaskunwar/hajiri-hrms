@@ -11,7 +11,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from hajiri.core.api import SameOriginAuthentication
+from hajiri.core.api import IsSignedIn, SameOriginAuthentication
 
 from . import service as svc
 from .serializers import EmployeeIn, EmployeeListQuery
@@ -79,3 +79,50 @@ class ImportView(ApiView):
             text = text if isinstance(text, str) else None
         code, body = svc.import_csv(request.user, text, dry_run=request.query_params.get('dryRun') == 'true')
         return Response(body, status=code)
+
+
+# ---------------------------------------------------------------- per-person settings (personal.py)
+
+class AttendanceRuleView(APIView):
+    authentication_classes = [SameOriginAuthentication]
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='employee_attendance_rule', responses=dict)
+    def get(self, request, id):
+        from . import personal
+        return Response(personal.attendance_rule(request.user, id))
+
+    @extend_schema(operation_id='employee_attendance_rule_save', request=dict, responses=dict)
+    def put(self, request, id):
+        from . import personal
+        return Response(personal.save_attendance_rule(request.user, id, request.data if isinstance(request.data, dict) else {}))
+
+
+class ContractsView(APIView):
+    authentication_classes = [SameOriginAuthentication]
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='employee_contracts', responses=dict)
+    def get(self, request, id):
+        from . import personal
+        return Response(personal.contracts(request.user, id))
+
+    @extend_schema(operation_id='employee_contract_add', request=dict, responses={201: dict})
+    def post(self, request, id):
+        from . import personal
+        return Response(personal.save_contract(request.user, id, request.data if isinstance(request.data, dict) else {}), status=201)
+
+
+class ContractView(APIView):
+    authentication_classes = [SameOriginAuthentication]
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='employee_contract_update', request=dict, responses=dict)
+    def put(self, request, id, contract_id):
+        from . import personal
+        return Response(personal.save_contract(request.user, id, request.data if isinstance(request.data, dict) else {}, contract_id))
+
+    @extend_schema(operation_id='employee_contract_delete', responses=dict)
+    def delete(self, request, id, contract_id):
+        from . import personal
+        return Response(personal.delete_contract(request.user, id, contract_id))

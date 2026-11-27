@@ -17,9 +17,10 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { IconCalendar, IconChecklist, IconMessage, IconPaperclip, IconPlus, IconSettings, IconTrash } from '@tabler/icons-react';
+import { IconCalendar, IconChecklist, IconMessage, IconPaperclip,
+  IconRepeat, IconPlus, IconSettings, IconTrash } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PRIORITY_COLOR, PRIORITY_LABEL, tasks as tasksApi } from '../../api/tasks';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
@@ -29,6 +30,7 @@ import { fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { TaskDrawer } from './TaskDrawer';
+import { TaskCalendarView, TaskListView, TemplatesModal } from './TaskViews';
 
 const initials = (name) =>
   name
@@ -103,6 +105,16 @@ function TaskCard({ t, onOpen, onDragStart }) {
               </Group>
             ) : null}
             {t.attachments ? <IconPaperclip size={12} stroke={1.6} /> : null}
+            {t.subtasks_total ? (
+              <Text size="xs" c="dimmed">
+                {t.subtasks_done}/{t.subtasks_total} steps
+              </Text>
+            ) : null}
+            {t.recurrence ? (
+              <Tooltip label="Repeats">
+                <IconRepeat size={12} stroke={1.6} />
+              </Tooltip>
+            ) : null}
           </Group>
           <Avatar.Group spacing={6}>
             {t.assignees.slice(0, 3).map((a) => (
@@ -331,6 +343,17 @@ export default function TasksPage() {
   const [newName, setNewName] = useState('');
   const [withReports, setWithReports] = useState(true);
   const [dragId, setDragId] = useState(null);
+  const [tpl, setTpl] = useState(false);
+  // Opened from a notification: /tasks?open=<task id>.
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const id = params.get('open');
+    if (id) {
+      setOpen(id);
+      params.delete('open');
+      setParams(params, { replace: true });
+    }
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setView('board');
   }, [currentId]);
@@ -426,12 +449,23 @@ export default function TasksPage() {
               onChange={(v) => setView(v)}
               data={[
                 { value: 'board', label: 'Board' },
+                { value: 'list', label: 'List' },
+                { value: 'calendar', label: 'Calendar' },
                 { value: 'report', label: 'Report' },
               ]}
             />
           </Group>
+          <Group>
+            <Button size="xs" variant="light" onClick={() => setTpl(true)}>
+              Add a ready-made task
+            </Button>
+          </Group>
           {view === 'report' ? (
             <BoardReport boardId={b.board.id} />
+          ) : view === 'list' ? (
+            <TaskListView board={b.board} tasks={b.tasks} onOpen={setOpen} />
+          ) : view === 'calendar' ? (
+            <TaskCalendarView boardId={b.board.id} onOpen={setOpen} />
           ) : (
             <ScrollArea type="auto" offsetScrollbars>
               <Group align="flex-start" wrap="nowrap" gap="md" pb="sm">
@@ -503,7 +537,10 @@ export default function TasksPage() {
         <EmptyState title="No boards yet" hint="Your personal board appears here as soon as it loads." />
       )}
 
-      <TaskDrawer taskId={open} onClose={() => setOpen(null)} onChanged={() => void reload()} />
+      <TaskDrawer taskId={open} onClose={() => setOpen(null)} onChanged={() => void reload()} onOpenTask={setOpen} />
+      {tpl && b ? (
+        <TemplatesModal board={b.board} canManage={b.access === 'owner' || b.access === 'hr'} onClose={() => setTpl(false)} onCreated={() => void reload()} />
+      ) : null}
       {settings && b ? (
         <BoardSettings board={b.board} members={b.members} onClose={() => setSettings(false)} onSaved={() => void reload()} />
       ) : null}

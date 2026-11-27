@@ -42,6 +42,7 @@ PURPOSES = frozenset({
     'audit-mac',             # audit_log.row_mac (hajiri.core.audit)
     'template-sealing',      # X25519 key that biometric templates are sealed to (hajiri.core.sealing)
     'approval-signing',      # Ed25519 key that signs payroll and workflow approvals (hajiri.core.signing)
+    'document-signing',      # ECDSA P-256 key of the e-signature certificate (hajiri.esign.pdf)
 })
 
 

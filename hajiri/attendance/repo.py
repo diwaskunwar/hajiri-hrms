@@ -114,6 +114,29 @@ def to_shift(r: dict) -> Shift:
         pairing_mode=r['pairing_mode'], rounding_min=r['rounding_min'], rounding_direction=r['rounding_direction'])
 
 
+RULE_FIELDS = ('grace_in_min', 'grace_out_min', 'early_in_window_min', 'late_out_window_min', 'half_day_threshold_min',
+               'absent_threshold_min', 'break_minutes')
+
+
+def personal_rules(company_id: str, employee_ids) -> dict[str, dict]:
+    """Each person's own attendance rules (employee_attendance_rule): only the values they have set."""
+    from hajiri.db.models import EmployeeAttendanceRule
+    out = {}
+    for r in EmployeeAttendanceRule.objects.for_company(company_id).filter(employee_id__in=list(employee_ids)).values('employee_id', *RULE_FIELDS):
+        own = {k: r[k] for k in RULE_FIELDS if r[k] is not None}
+        if own:
+            out[str(r['employee_id'])] = own
+    return out
+
+
+def with_rule(shift: Shift | None, own: dict | None) -> Shift | None:
+    """The shift as this person works it: their own grace, windows and thresholds over the shift's."""
+    if shift is None or not own:
+        return shift
+    from dataclasses import replace
+    return replace(shift, **own)
+
+
 def get_shift(shift_id: str) -> Shift | None:
     s = ShiftRow.objects.filter(pk=shift_id).values(*SHIFT_FIELDS).first()
     return to_shift(s) if s else None
@@ -322,6 +345,7 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
     for p in punches:
         punches_by.setdefault(str(p['employee_id']), []).append(_punch(p))
 
+    own_rules = personal_rules(company_id, ids)
     out: dict[str, DayInputs] = {}
     for e in employees:
         eid = str(e['id'])
@@ -353,7 +377,7 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
             lo_ms = local_midnight_ms(d) - DAY_MIN * MIN_MS
             hi_ms = local_midnight_ms(d) + 3 * DAY_MIN * MIN_MS
             out[k] = DayInputs(
-                shift=shifts.get(str(shift_id)) if shift_id else None,
+                shift=with_rule(shifts.get(str(shift_id)) if shift_id else None, own_rules.get(eid)),
                 punches=[p for p in allp if lo_ms <= p.at < hi_ms],
                 holiday=any(h['applies'] for h in holidays.get((eid, d), ())),
                 leave=cover, wfh=k in wfh_reg, ot_preapproved_min=(ot_by.get(k) or {}).get('approved_min'),

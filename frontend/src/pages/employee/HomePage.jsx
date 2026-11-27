@@ -23,6 +23,8 @@ import { MyChecklistCard } from '../lifecycle/MyChecklistCard';
 import { HomeCompanyCard } from '../../components/engage/HomeCompanyCard';
 import { LateClockInModal, WhosOutCard } from '../attendance-tools/HomeAttendanceExtras';
 import { MyTodoCard } from '../tasks/MyTodoCard';
+import { InboxCard } from '../../components/InboxCard';
+import { DashboardCards } from '../MyDashboardPage';
 import { IfFeature } from '../../lib/features';
 
 export function describeFlag(f) {
@@ -305,6 +307,7 @@ export default function HomePage() {
         </Group>
       ) : null}
 
+      <InboxCard />
       <RelationsHomeCard />
       <IfFeature feature="lifecycle">
         <MyChecklistCard />
@@ -480,6 +483,7 @@ export default function HomePage() {
       <IfFeature feature="tasks">
         <MyTodoCard />
       </IfFeature>
+      <DashboardCards title="My numbers" />
       <WhosOutCard />
       <HomeCompanyCard />
       <LateClockInModal message={lateBlocked} onClose={() => setLateBlocked(null)} />

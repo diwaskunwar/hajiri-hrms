@@ -61,6 +61,25 @@ const OrgStructurePage = lazy(() => import('./people/OrgStructurePage'));
 const ChangeRequestsPage = lazy(() => import('./people/ChangeRequestsPage'));
 const MyDocumentsPage = lazy(() => import('./documents/MyDocumentsPage'));
 const DocumentsAdminPage = lazy(() => import('./documents/DocumentsAdminPage'));
+const SigningAdminPage = lazy(() => import('./documents/SigningAdminPage'));
+const MySigningPage = lazy(() => import('./documents/MySigningPage'));
+const MySignaturePage = lazy(() => import('./documents/MySignaturePage'));
+const JournalsPage = lazy(() => import('./finance/JournalsPage'));
+const AccountsPage = lazy(() => import('./finance/AccountsPage'));
+const BankFilesPage = lazy(() => import('./finance/BankFilesPage'));
+const StatutoryPage = lazy(() => import('./finance/StatutoryPage'));
+const CostCentresPage = lazy(() => import('./finance/CostCentresPage'));
+const ContractorsPage = lazy(() => import('./finance/ContractorsPage'));
+const GradesPage = lazy(() => import('./jobs/GradesPage'));
+const DesignationsCataloguePage = lazy(() => import('./jobs/DesignationsPage'));
+const JobDescriptionsPage = lazy(() => import('./jobs/JobDescriptionsPage'));
+const MeritCyclesPage = lazy(() => import('./jobs/MeritCyclesPage'));
+const PayBandsPage = lazy(() => import('./jobs/PayBandsPage'));
+const MyJobPage = lazy(() => import('./jobs/MyJobPage'));
+const NineBoxPage = lazy(() => import('./performance/NineBoxPage'));
+const HiringAnalyticsPage = lazy(() => import('./hiring/HiringAnalyticsPage'));
+const ActivityLogPage = lazy(() => import('./reports/ActivityLogPage'));
+const ScheduledReportsPage = lazy(() => import('./reports/ScheduledReportsPage'));
 const OnboardingPage = lazy(() => import('./lifecycle/OnboardingPage'));
 const ExitsPage = lazy(() => import('./lifecycle/ExitsPage'));
 const MyClaimsPage = lazy(() => import('./expenses/MyClaimsPage'));
@@ -87,6 +106,8 @@ const LatePenaltiesPage = lazy(() => import('./attendance-tools/LatePenaltiesPag
 const AttendanceUploadPage = lazy(() => import('./attendance-tools/AttendanceUploadPage'));
 const SuggestionsPage = lazy(() => import('./engage/SuggestionsPage'));
 const FeaturesPage = lazy(() => import('./hr/FeaturesPage'));
+const LanguagePage = lazy(() => import('./hr/LanguagePage'));
+const WorkWeekPage = lazy(() => import('./hr/WorkWeekPage'));
 const ReportsPage = lazy(() => import('./hr/ReportsPage'));
 const ReportBuilderPage = lazy(() => import('./hr/ReportBuilderPage'));
 const GroupOverviewPage = lazy(() => import('./group/GroupOverviewPage'));
@@ -125,6 +146,8 @@ export function ReportsHub() {
       tabs={[
         { path: '/reports', label: 'Catalogue', element: <ReportsPage /> },
         { path: '/reports/builder', label: 'Build a report', element: <ReportBuilderPage /> },
+        { path: '/reports/scheduled', label: 'Scheduled', element: <ScheduledReportsPage /> },
+        { path: '/reports/activity', label: 'Activity log', element: <ActivityLogPage /> },
       ]}
     />
   );
@@ -193,12 +216,14 @@ export function SettingsHub() {
       tabs={[
         { path: '/settings', label: 'Company & rules', element: <SettingsPage /> },
         { path: '/settings/shifts', label: 'Shifts', element: <ShiftsPage /> },
+        { path: '/settings/work-week', label: 'Work week', element: <WorkWeekPage /> },
         { path: '/settings/holidays', label: 'Holidays', element: <HolidaysPage /> },
         { path: '/settings/devices', label: 'Devices', element: <DevicesPage /> },
         { path: '/settings/locations', label: 'Locations', element: <LocationsPage /> },
         { path: '/settings/users', label: 'Users & roles', element: <UsersPage /> },
         { path: '/settings/approvals', label: 'Approval flows', element: <ApprovalFlowsPage /> },
         { path: '/settings/features', label: 'Features', element: <FeaturesPage /> },
+        { path: '/settings/language', label: 'Language & wording', element: <LanguagePage /> },
         { path: '/settings/setup', label: 'Setup checklist', element: <SetupPage /> },
       ]}
     />
@@ -219,6 +244,15 @@ export function ProfileHub() {
           show: !!user?.employeeId,
           feature: 'documents',
         },
+        {
+          path: '/me/profile/sign',
+          label: 'Sign documents',
+          element: <MySigningPage />,
+          show: !!user?.employeeId,
+          feature: 'documents',
+        },
+        { path: '/me/profile/signature', label: 'My signature', element: <MySignaturePage />, show: !!user?.employeeId },
+        { path: '/me/profile/job', label: 'My job description', element: <MyJobPage />, show: !!user?.employeeId },
         { path: '/me/profile/security', label: 'Sign-in security', element: <SecurityPage /> },
         { path: '/me/profile/conduct', label: 'Conduct', element: <MyConductPage />, show: !!user?.employeeId },
         { path: '/me/profile/privacy', label: 'Privacy & my data', element: <MyDataPage />, show: !!user?.employeeId },
@@ -316,6 +350,7 @@ export const EMPLOYEES_HUB_PATHS = [
   '/employees/onboarding',
   '/employees/exits',
   '/employees/documents',
+  '/employees/signatures',
   '/employees/requests',
 ];
 
@@ -329,6 +364,7 @@ export function EmployeesHub() {
         { path: '/employees/onboarding', label: 'Onboarding', element: <OnboardingPage />, feature: 'lifecycle' },
         { path: '/employees/exits', label: 'Exits', element: <ExitsPage />, feature: 'lifecycle' },
         { path: '/employees/documents', label: 'Documents & letters', element: <DocumentsAdminPage />, feature: 'documents' },
+        { path: '/employees/signatures', label: 'Signatures', element: <SigningAdminPage />, feature: 'documents', roles: ['hr'] },
         { path: '/employees/requests', label: 'Change requests', element: <ChangeRequestsPage /> },
       ]}
     />
@@ -349,12 +385,14 @@ export function ExpensesHub() {
 }
 
 export function PerformanceHub() {
+  const { hasRole } = useAuth();
   return (
     <Hub
       title="Performance"
       tabs={[
         { path: '/performance', label: 'Goals', element: <TeamGoalsPage />, feature: 'performance' },
         { path: '/performance/reviews', label: 'Review cycles', element: <ReviewCyclesPage />, feature: 'performance' },
+        { path: '/performance/nine-box', label: '9-box', element: <NineBoxPage />, feature: 'performance', show: hasRole('hr') },
         { path: '/performance/learning', label: 'Learning', element: <LearningAdminPage />, feature: 'learning' },
       ]}
     />
@@ -362,6 +400,7 @@ export function PerformanceHub() {
 }
 
 export function HiringHub() {
+  const { hasRole } = useAuth();
   return (
     <Hub
       title="Hiring"
@@ -370,6 +409,7 @@ export function HiringHub() {
         { path: '/hiring/pipeline', label: 'Candidates', element: <PipelinePage />, feature: 'hiring' },
         { path: '/hiring/interviews', label: 'Interviews', element: <InterviewsPage />, feature: 'hiring' },
         { path: '/hiring/requisitions', label: 'Requisitions', element: <RequisitionsPage />, feature: 'hiring' },
+        { path: '/hiring/analytics', label: 'Analytics', element: <HiringAnalyticsPage />, feature: 'hiring', show: hasRole(...AREA.hiring) },
       ]}
     />
   );
@@ -398,6 +438,37 @@ export function RelationsHub() {
         { path: '/relations/assignments', label: 'Acting & deputation', element: <TempAssignmentsPage /> },
         { path: '/relations/kye', label: 'Know your employee', element: <KyePage /> },
         { path: '/relations/devices', label: 'Clock-in devices', element: <RegisteredDevicesPage /> },
+      ]}
+    />
+  );
+}
+
+export function JobsHub() {
+  return (
+    <Hub
+      title="Jobs & pay structure"
+      tabs={[
+        { path: '/jobs', label: 'Grades & bands', element: <GradesPage /> },
+        { path: '/jobs/designations', label: 'Designations', element: <DesignationsCataloguePage /> },
+        { path: '/jobs/descriptions', label: 'Job descriptions', element: <JobDescriptionsPage /> },
+        { path: '/jobs/merit', label: 'Merit & increments', element: <MeritCyclesPage /> },
+        { path: '/jobs/pay-bands', label: 'Pay positioning', element: <PayBandsPage /> },
+      ]}
+    />
+  );
+}
+
+export function FinanceHub() {
+  return (
+    <Hub
+      title="Finance"
+      tabs={[
+        { path: '/finance', label: 'Statutory & deadlines', element: <StatutoryPage /> },
+        { path: '/finance/journals', label: 'Journals', element: <JournalsPage /> },
+        { path: '/finance/bank-files', label: 'Bank files', element: <BankFilesPage /> },
+        { path: '/finance/contractors', label: 'Contractors', element: <ContractorsPage />, feature: 'contractors' },
+        { path: '/finance/accounts', label: 'Chart of accounts', element: <AccountsPage /> },
+        { path: '/finance/cost-centres', label: 'Cost centres', element: <CostCentresPage /> },
       ]}
     />
   );

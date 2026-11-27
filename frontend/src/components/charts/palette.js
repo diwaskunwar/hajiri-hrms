@@ -1,11 +1,12 @@
 import { useComputedColorScheme } from '@mantine/core';
 
 /**
- * Chart colours. Series identity uses a fixed categorical order (never cycled); slot 1 is the CoreValley hydro green so
- * single-series charts match the brand. Dark mode uses its own steps chosen for the dark surface, not an inversion.
+ * Chart colours. Series identity uses a fixed categorical order (never cycled); slot 1 is the theme's own colour so
+ * single-series charts match the chosen theme. The rest are the soft "Sage & Sand" family (quiet blue, apricot,
+ * lavender, honey, rose, lagoon, clay), distinct from each other but never loud. Dark mode uses lighter steps.
  */
-const LIGHT = ['#12773a', '#2a78d6', '#eb6834', '#6250d6', '#eda100', '#e87ba4', '#1baf7a', '#e34948'];
-const DARK = ['#2f9e5c', '#3987e5', '#d95926', '#9085e9', '#c98500', '#d55181', '#199e70', '#e66767'];
+const LIGHT = ['var(--mantine-primary-color-filled)', '#4472a8', '#dc7530', '#7b63b0', '#d69a1c', '#b74e71', '#2b8f99', '#b14d3f'];
+const DARK = ['var(--mantine-primary-color-filled)', '#8aaed3', '#eaa26f', '#b2a1d6', '#eabf57', '#de93aa', '#76c5cc', '#df9286'];
 
 export function useVizColors() {
   const dark = useComputedColorScheme('light') === 'dark';

@@ -50,6 +50,11 @@ class MembersIn(serializers.Serializer):
     userIds = _user_ids(200)
 
 
+class RecurrenceIn(serializers.Serializer):
+    freq = serializers.ChoiceField(('daily', 'weekly', 'monthly'))
+    interval = serializers.IntegerField(min_value=1, max_value=12, default=1)
+
+
 class TaskIn(serializers.Serializer):
     title = serializers.CharField(min_length=1, max_length=200)
     description = serializers.CharField(max_length=5000, required=False, allow_null=True, allow_blank=True,
@@ -59,6 +64,12 @@ class TaskIn(serializers.Serializer):
     dueDate = IsoDateField(required=False, allow_null=True)
     labels = serializers.ListField(child=serializers.CharField(min_length=1, max_length=24), max_length=8, default=list)
     assigneeIds = _user_ids(10, default=list)
+    # Work tracking (0048_work).
+    parentId = serializers.UUIDField(required=False, allow_null=True)
+    startDate = IsoDateField(required=False, allow_null=True)
+    recurrence = RecurrenceIn(required=False, allow_null=True)
+    goalId = serializers.UUIDField(required=False, allow_null=True)
+    projectId = serializers.UUIDField(required=False, allow_null=True)
 
 
 class TaskPatchIn(TaskIn):
@@ -81,3 +92,27 @@ class CommentIn(serializers.Serializer):
 
 class AttachmentIn(serializers.Serializer):
     fileId = serializers.UUIDField()
+
+
+class TemplateIn(serializers.Serializer):
+    name = serializers.CharField(min_length=1, max_length=80)
+    title = serializers.CharField(min_length=1, max_length=200)
+    description = serializers.CharField(max_length=5000, required=False, allow_null=True, allow_blank=True)
+    priority = serializers.ChoiceField(PRIORITIES, default=Task.Priority.NORMAL)
+    labels = serializers.ListField(child=serializers.CharField(min_length=1, max_length=24), max_length=8, default=list)
+    checklist = serializers.ListField(child=serializers.CharField(max_length=300, allow_blank=True), max_length=50, default=list)
+    subtasks = serializers.ListField(child=serializers.CharField(max_length=200, allow_blank=True), max_length=30, default=list)
+    recurrence = RecurrenceIn(required=False, allow_null=True)
+
+
+class FromTemplateIn(serializers.Serializer):
+    title = serializers.CharField(min_length=1, max_length=200, required=False)
+    columnId = serializers.CharField(max_length=24, required=False, allow_blank=True)
+    dueDate = IsoDateField(required=False, allow_null=True)
+    assigneeIds = _user_ids(10, default=list)
+
+
+class LogTimeIn(serializers.Serializer):
+    date = IsoDateField()
+    durationMin = serializers.IntegerField(min_value=1, max_value=24 * 60)
+    note = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)

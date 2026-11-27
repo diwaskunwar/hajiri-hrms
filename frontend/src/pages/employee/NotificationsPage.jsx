@@ -1,13 +1,16 @@
 import { Button, Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
-import { IconBell, IconChecks } from '@tabler/icons-react';
+import { IconBell, IconChecks, IconChevronRight } from '@tabler/icons-react';
+import { useNavigate } from 'react-router-dom';
 import { notifications as nApi } from '../../api';
 import { EmptyState } from '../../components/EmptyState';
+import { PushToggle } from '../../components/PushToggle';
 import { PageHeader } from '../../components/PageHeader';
 import { relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 export default function NotificationsPage() {
+  const nav = useNavigate();
   const q = useQuery(() => nApi.list({ limit: 50 }), []);
   const rows = q.data?.notifications ?? [];
   const unread = q.data?.unread ?? 0;
@@ -50,6 +53,7 @@ export default function NotificationsPage() {
           </Button>
         }
       />
+      <PushToggle />
       {q.error ? <EmptyState title="Could not load notifications" hint={q.error} /> : null}
       {!q.loading && !q.error && rows.length === 0 ? (
         <EmptyState
@@ -68,11 +72,12 @@ export default function NotificationsPage() {
               py="sm"
               onClick={() => {
                 if (!n.read_at) void markRead(n.id);
+                if (n.link) nav(n.link);
               }}
               style={{
                 display: 'block',
                 borderTop: i > 0 ? '1px solid var(--hj-line-soft)' : undefined,
-                cursor: n.read_at ? 'default' : 'pointer',
+                cursor: n.read_at && !n.link ? 'default' : 'pointer',
               }}
             >
               <Group wrap="nowrap" align="flex-start" gap="sm">
@@ -94,6 +99,7 @@ export default function NotificationsPage() {
                     {n.body}
                   </Text>
                 </div>
+                {n.link ? <IconChevronRight size={16} color="var(--mantine-color-dimmed)" style={{ marginTop: 4, flex: 'none' }} /> : null}
               </Group>
             </UnstyledButton>
           ))}

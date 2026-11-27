@@ -370,6 +370,62 @@ def _settlement_checks(company_id: str, run: dict, run_period: dict, pp: dict, b
                                     '(the leaver is paid by this settlement, not by the regular run)'})
 
 
+def is_festival_run(run: dict) -> bool:
+    """An off-cycle run that pays the festival allowance ahead of the regular run (services.create_festival_run)."""
+    return run.get('run_type') == RunType.OFF_CYCLE and bool((run.get('params') or {}).get('festival'))
+
+
+def open_festival_run(company_id: str, fy_start_ad: str, fy_end_ad: str, *, exclude: str | None = None):
+    """A festival allowance run of the fiscal year that is neither locked nor cancelled (its id), or None."""
+    qs = (runs(company_id).filter(run_type=RunType.OFF_CYCLE, params__festival=True, locked_at__isnull=True,
+                                  period__start_ad__range=(fy_start_ad, fy_end_ad))
+          .exclude(status=RunStatus.CANCELLED))
+    if exclude:
+        qs = qs.exclude(pk=exclude)
+    return qs.values_list('id', flat=True).first()
+
+
+def _festival_checks(company_id: str, run: dict, p: dict, emps: list[dict], blockers: list[dict], warnings: list[dict]) -> None:
+    """Festival allowance paid once a year: a festival run and an open regular run of the same fiscal year must not both
+    pay it (each sees only LOCKED payslips as paid)."""
+    fy = fiscal_year_of(ad_to_bs(p['start_ad']))
+    if run['run_type'] == RunType.REGULAR:
+        other = open_festival_run(company_id, fy.start_ad, fy.end_ad)
+        if other:
+            blockers.append({'code': 'festival_run_open', 'count': 1, 'to': f'/payroll/runs/{other}',
+                             'message': 'A festival allowance run of this fiscal year is open. Lock or cancel it first, so '
+                                        'nobody is paid the allowance twice'})
+        return
+    if not is_festival_run(run):
+        return
+    if open_festival_run(company_id, fy.start_ad, fy.end_ad, exclude=run['id']):
+        blockers.append({'code': 'festival_run_open', 'count': 1,
+                         'message': 'Another festival allowance run of this fiscal year is open'})
+    in_regular = list(PayslipLine.objects.for_company(company_id).filter(
+        component_code='FESTIVAL', payslip__run__run_type=RunType.REGULAR,
+        payslip__run__locked_at__isnull=True, payslip__run__period__start_ad__range=(fy.start_ad, fy.end_ad))
+        .exclude(payslip__run__status=RunStatus.CANCELLED).values_list('payslip__employee__emp_code', flat=True).distinct())
+    if in_regular:
+        blockers.append({'code': 'festival_in_open_regular', 'count': len(in_regular), 'employees': sorted(in_regular),
+                         'message': 'An open regular run already pays these people their festival allowance. Lock or '
+                                    'recompute that run first'})
+    paid, wages = [], []
+    for e in emps:
+        if not e['assignment']:
+            continue
+        if (e['assignment'].get('wage_basis') or 'monthly') != 'monthly':
+            wages.append(e['emp_code'])
+        elif year_to_date(e['id'], fy.start_ad, p['start_ad'], exclude_run=run['id'])['festival']:
+            paid.append(e['emp_code'])
+    if paid:
+        warnings.append({'code': 'festival_already_paid', 'count': len(paid), 'employees': paid,
+                         'message': 'Already paid their festival allowance this fiscal year; not in this run'})
+    if wages:
+        warnings.append({'code': 'festival_wage_earners', 'count': len(wages), 'employees': wages,
+                         'message': "On a daily or hourly wage: the allowance (one month's basic) is not worked out for them. "
+                                    'Pay it as a one-time FESTIVAL input'})
+
+
 def preflight(company_id: str, run: dict) -> dict:
     run_period = get_period(company_id, run['period_id'])
     # The days paid: the settled period for a final settlement, the run's own period otherwise.
@@ -390,6 +446,7 @@ def preflight(company_id: str, run: dict) -> dict:
                              'message': 'Leavers paid by their final settlement are not in this run'})
     if run['run_type'] == RunType.ARREARS:
         _arrears_checks(company_id, run, blockers, warnings)
+    _festival_checks(company_id, run, p, emps, blockers, warnings)
     if run['run_type'] in OT_RUNS:
         mixed = [e['emp_code'] for e in emps if e['assignment'] and mixed_wage(e['segments'])]
         if mixed:
@@ -809,6 +866,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
     is_final = run['run_type'] == RunType.FINAL_SETTLEMENT
+    festival = is_festival_run(run)
 
     PayslipLine.objects.filter(payslip__run_id=run_id).delete()
     Payslip.objects.filter(run_id=run_id).delete()
@@ -883,6 +941,12 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if recurring_override:
                 extras['recurringOverride'] = recurring_override
             base = emp['assignment']['base_amounts']
+            if festival:
+                # Once a year, on the monthly basic in force; wage earners are paid it by hand (pre-flight lists them).
+                if y['festival'] or (emp['assignment'].get('wage_basis') or 'monthly') != 'monthly' or base.get('BASIC') is None:
+                    continue
+                extras['forceFestivalAllowance'] = True
+                extras['settlementBasic'] = fx(base['BASIC'])
             balances: list[dict] = []
             if is_final:
                 # Encashable leave per type at the time of calculation; the lock debits exactly these days (net of any
@@ -981,7 +1045,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             }
             if wage_in:
                 input_['wage'] = wage_in
-            if not carries_salary and run['run_type'] not in (RunType.ARREARS, RunType.BONUS) and not is_final and not inputs:
+            if not carries_salary and run['run_type'] not in (RunType.ARREARS, RunType.BONUS) and not is_final and not festival and not inputs:
                 continue  # nothing to pay in a one-off run
             arrears = None
             if run['run_type'] == RunType.ARREARS:

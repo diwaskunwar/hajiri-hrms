@@ -91,6 +91,8 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     cell = roster_cell(employee_id, local_date)
     if cell is None and shift_resolved is None:
         shift_resolved = repo.regular_shift(employee_id, local_date)
+    # The person's own grace, windows and thresholds (set on their profile) over the shift's.
+    shift_resolved = repo.with_rule(shift_resolved, repo.personal_rules(str(employee['company_id']), [employee_id]).get(str(employee_id)))
     punches = repo.get_punches_around(employee_id, local_date)
     leave = repo.approved_leave(employee_id, local_date)
     wfh = repo.approved_wfh(employee_id, local_date)

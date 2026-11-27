@@ -168,6 +168,7 @@ export const payroll = {
   runs: () => get('/payroll/runs'),
   createRun: (b) => post('/payroll/runs', b),
   bonusRun: (b) => post('/payroll/runs/bonus', b),
+  festivalRun: (b) => post('/payroll/runs/festival', b),
   run: (id) => get(`/payroll/runs/${id}`),
   preflight: (id) => post(`/payroll/runs/${id}/preflight`),
   lockAttendance: (id) => post(`/payroll/runs/${id}/lock-attendance`),

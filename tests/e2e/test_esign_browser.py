@@ -1,0 +1,311 @@
+"""E-signing in a real browser (Playwright, Chromium) against the live test server and the built web app
+(frontend/dist): the employee signs in, opens the document, adopts a signature (typed, drawn or uploaded), fills the
+name, date and text fields on the page, confirms with their password and signs.
+
+Needs `npm run build` in frontend/ and `playwright install chromium`; skipped otherwise.
+"""
+import base64
+import io
+import os
+from pathlib import Path
+
+import pytest
+from django.conf import settings
+
+from hajiri.db.models import SignatureRequest
+from tests.core.fixtures import PW, bearer
+from tests.esign.test_esign import BOX, _sample_pdf
+
+pytestmark = pytest.mark.django_db(transaction=True)
+# Playwright's sync API keeps an event loop in this thread; the test's own database calls are still synchronous.
+os.environ.setdefault('DJANGO_ALLOW_ASYNC_UNSAFE', 'true')
+
+if not (Path(settings.FRONTEND_BUILD_DIR) / 'index.html').exists():
+    pytest.skip('the web app is not built (npm run build in frontend/)', allow_module_level=True)
+sync_api = pytest.importorskip('playwright.sync_api')
+
+
+@pytest.fixture(scope='module')
+def browser():
+    with sync_api.sync_playwright() as p:
+        try:
+            b = p.chromium.launch()
+        except Exception as e:  # noqa: BLE001
+            pytest.skip(f'Chromium is not installed for Playwright ({e.__class__.__name__})')
+        yield b
+        b.close()
+
+
+def _send(client, hr, employee_id, placements):
+    data = _sample_pdf()
+    up = client.post('/api/v1/files', {'purpose': 'signature_document', 'filename': 'a.pdf',
+                                       'dataUrl': 'data:application/pdf;base64,' + base64.b64encode(data).decode()},
+                     content_type='application/json', **bearer(hr.token))
+    r = client.post('/api/v1/esign/requests', {'fileId': up.json()['file']['id'], 'title': 'Browser agreement',
+                                               'send': True, 'signers': [{'employeeId': employee_id,
+                                                                          'placements': placements}]},
+                    content_type='application/json', **bearer(hr.token))
+    assert r.status_code == 201, r.content
+    return r.json()['request']['id']
+
+
+SHOTS = Path(os.environ.get('E2E_SHOTS', '/tmp'))
+
+
+@pytest.fixture
+def new_page(browser, request):
+    pages = []
+
+    def make():
+        p = browser.new_page(viewport={'width': 1400, 'height': 900})
+        p.set_default_timeout(15000)
+        pages.append(p)
+        return p
+    yield make
+    failed = getattr(request.node, 'rep_call', None) and request.node.rep_call.failed
+    for i, p in enumerate(pages):
+        if failed:
+            p.screenshot(path=str(SHOTS / f'{request.node.name}-{i}.png'), full_page=False)
+        p.close()
+
+
+def _sign_in(page, base, email):
+    page.goto(f'{base}/login')
+    page.get_by_role('textbox', name='Email').fill(email)
+    page.get_by_role('textbox', name='Password').fill(PW)
+    page.get_by_role('button', name='Sign in').click()
+    page.wait_for_url(lambda u: '/login' not in u, timeout=15000)
+
+
+def _open_document(page, base):
+    page.goto(f'{base}/me/profile/sign')
+    page.get_by_role('button', name='Review and sign').click()
+    page.wait_for_selector('canvas', timeout=15000)
+
+
+def _finish(page):
+    page.get_by_role('button', name='Finish and sign').click()
+    page.get_by_role('checkbox').check()
+    page.get_by_role('textbox', name='Your Hajiri password').fill(PW)
+    page.get_by_role('button', name='Sign document').click()
+    # Done when the confirm dialog has gone (the server builds the signed PDF before answering).
+    page.get_by_role('dialog', name='Confirm and sign').wait_for(state='detached', timeout=60000)
+
+
+@pytest.fixture
+def setup(live_server, client, demo, login_as):
+    hr = login_as(['hr'])
+    sita = login_as(['employee'], employee_id=demo['sita'])
+    return live_server.url, client, hr, sita, demo
+
+
+FIELDS = [BOX, {'page': 1, 'kind': 'name', 'x': 0.1, 'y': 0.82, 'w': 0.3, 'h': 0.03},
+          {'page': 1, 'kind': 'date', 'x': 0.1, 'y': 0.86, 'w': 0.2, 'h': 0.03},
+          {'page': 0, 'kind': 'text', 'label': 'Employee ID', 'x': 0.1, 'y': 0.3, 'w': 0.3, 'h': 0.03}]
+
+
+def test_typed_signature_with_fields(new_page, setup):
+    base, client, hr, sita, demo = setup
+    rid = _send(client, hr, demo['sita'], FIELDS)
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, sita.email)
+    _open_document(page, base)
+
+    page.get_by_role('button', name='Adopt your signature').click()
+    page.locator('.mantine-SegmentedControl-label', has_text='Type').click()
+    page.get_by_label('Your full name').fill('Sita Sharma')
+    page.get_by_role('button', name='Adopt signature').click()
+
+    # Name and date are pre-filled; the name is edited, the text field typed.
+    page.get_by_role('textbox', name='Full name', exact=True).fill('Sita K. Sharma')
+    page.get_by_role('textbox', name='Employee ID', exact=True).fill('NS-0042')
+    _finish(page)
+
+    r = SignatureRequest.objects.get(pk=rid)
+    assert r.status == 'completed'
+    values = r.signers.get().field_values
+    assert values[0] is None and values[1] == 'Sita K. Sharma' and values[3] == 'NS-0042' and values[2]
+    # Closing and reopening the page must not crash (pdf.js document clean-up).
+    page.goto(f'{base}/me/profile/sign')
+    page.get_by_role('button', name='Open', exact=True).click()
+    page.wait_for_selector('canvas', timeout=15000)
+    page.keyboard.press('Escape')
+    assert errors == []
+
+
+def test_drawn_signature(new_page, setup):
+    base, client, hr, sita, demo = setup
+    rid = _send(client, hr, demo['sita'], [BOX])
+    page = new_page()
+    _sign_in(page, base, sita.email)
+    _open_document(page, base)
+    page.get_by_role('button', name='Adopt your signature').click()
+    pad = page.get_by_role('dialog', name='Adopt your signature').locator('canvas').first
+    box = pad.bounding_box()
+    page.mouse.move(box['x'] + 40, box['y'] + box['height'] * 0.6)
+    page.mouse.down()
+    for i in range(1, 12):
+        page.mouse.move(box['x'] + 40 + i * 30, box['y'] + box['height'] * (0.4 + 0.3 * (i % 2)), steps=3)
+    page.mouse.up()
+    page.get_by_role('button', name='Adopt signature').click()
+    _finish(page)
+    assert SignatureRequest.objects.get(pk=rid).status == 'completed'
+
+
+def test_uploaded_signature_image(new_page, setup, tmp_path):
+    from PIL import Image, ImageDraw
+    base, client, hr, sita, demo = setup
+    rid = _send(client, hr, demo['sita'], [BOX])
+    photo = Image.new('RGB', (800, 300), (245, 243, 238))            # off-white paper
+    ImageDraw.Draw(photo).line([(60, 220), (250, 70), (420, 230), (720, 90)], fill=(25, 35, 90), width=9)
+    path = tmp_path / 'my-signature.jpg'
+    photo.save(path, 'JPEG')
+
+    page = new_page()
+    _sign_in(page, base, sita.email)
+    _open_document(page, base)
+    page.get_by_role('button', name='Adopt your signature').click()
+    page.locator('.mantine-SegmentedControl-label', has_text='Upload').click()
+    with page.expect_file_chooser() as fc:
+        page.get_by_role('button', name='Choose an image of your signature').click()
+    fc.value.set_files(str(path))
+    page.get_by_text('Background removal').wait_for()
+    page.get_by_role('button', name='Adopt signature').click()
+    _finish(page)
+    r = SignatureRequest.objects.get(pk=rid)
+    assert r.status == 'completed'
+    # The stored signature is a transparent PNG (the paper was removed).
+    from hajiri.files.store import read_file
+    from PIL import Image as PILImage
+    png = PILImage.open(io.BytesIO(read_file(str(r.company_id), str(r.signers.get().signature_file_id))['data']))
+    assert png.mode == 'RGBA' and png.getpixel((0, 0))[3] == 0
+
+
+def test_hr_places_drags_and_sends(new_page, setup, tmp_path):
+    base, client, hr, sita, demo = setup
+    pdf_path = tmp_path / 'contract.pdf'
+    pdf_path.write_bytes(_sample_pdf())
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, hr.email)
+    page.goto(f'{base}/employees/signatures')
+    page.get_by_role('button', name='Send a document').click()
+    with page.expect_file_chooser() as fc:
+        page.get_by_role('button', name='Upload PDF (max 4 MB)').click()
+    fc.value.set_files(str(pdf_path))
+    page.wait_for_selector('canvas', timeout=15000)
+    page.get_by_role('textbox', name='Title').fill('Contract from the browser')
+    page.get_by_role('textbox', name='Add a signer').or_(page.get_by_role('combobox', name='Add a signer')).first.click()
+    page.get_by_role('option', name='Sita Sharma (E001)').click()
+
+    sheet = page.locator('[data-page="1"]')
+    box = sheet.bounding_box()
+    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.7})       # a signature box
+    field = page.locator('[data-box]').first
+    fb = field.bounding_box()
+    page.mouse.move(fb['x'] + 20, fb['y'] + 10)                                     # drag it 60px right
+    page.mouse.down()
+    page.mouse.move(fb['x'] + 80, fb['y'] + 10, steps=5)
+    page.mouse.up()
+
+    page.locator('.mantine-SegmentedControl-label', has_text='Text').click()
+    page.get_by_role('textbox', name='Field label').fill('Employee ID')
+    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.85})
+    page.get_by_role('button', name='Send', exact=True).click()
+    page.get_by_role('dialog', name='Send a document for signing').wait_for(state='detached', timeout=30000)
+
+    r = SignatureRequest.objects.get(title='Contract from the browser')
+    assert r.status == 'sent'
+    placements = r.signers.get().placements
+    assert [p['kind'] for p in placements] == ['signature', 'text'] and placements[1]['label'] == 'Employee ID'
+    # The drag moved the box right of where it was dropped (centred on 30% of the width).
+    assert placements[0]['x'] > 0.3 - 0.15 + 0.03
+    assert errors == []
+
+
+def test_sidebar_shows_documents_for_hr_and_employees(new_page, setup):
+    base, client, hr, sita, demo = setup
+    _send(client, hr, demo['sita'], [BOX])          # one document waiting for Sita
+    shots = Path(os.environ.get('E2E_SHOTS', '/tmp'))
+
+    page = new_page()
+    _sign_in(page, base, hr.email)
+    page.goto(f'{base}/employees/signatures')
+    nav = page.locator('.hj-nav')
+    nav.get_by_text('People & HR').wait_for()
+    assert nav.get_by_role('link', name='E-signatures').is_visible()           # opened: it is the current page
+    nav.get_by_text('Payroll', exact=True).click()                                # expand another entry
+    nav.get_by_role('link', name='Loans & advances').wait_for()
+    page.screenshot(path=str(shots / 'nav-hr.png'))
+
+    page = new_page()
+    _sign_in(page, base, sita.email)
+    nav = page.locator('.hj-nav')
+    nav.get_by_text('My documents').click()
+    nav.get_by_role('link', name='Sign documents').wait_for()
+    assert nav.get_by_role('link', name='Sign documents').inner_text().strip().endswith('1')   # the waiting count
+    nav.get_by_role('link', name='Sign documents').click()
+    page.wait_for_url('**/me/profile/sign')
+    page.get_by_role('heading', name='Sign documents').or_(page.get_by_text('Sign documents').nth(1)).first.wait_for()
+    page.wait_for_timeout(500)
+    print('URL after click:', page.url)
+    page.screenshot(path=str(shots / 'nav-employee.png'))
+
+
+def test_saved_signature_is_used_without_asking(new_page, setup):
+    base, client, hr, sita, demo = setup
+    rid = _send(client, hr, demo['sita'], [BOX])
+    page = new_page()
+    _sign_in(page, base, sita.email)
+
+    # Set it up once under Profile → My signature.
+    page.goto(f'{base}/me/profile/signature')
+    page.get_by_role('button', name='Set up my signature').click()
+    page.locator('.mantine-SegmentedControl-label', has_text='Type').click()
+    page.get_by_role('textbox', name='Your full name').fill('Sita Sharma')
+    page.get_by_role('button', name='Save signature').click()
+    page.get_by_role('img', name='Your saved signature').wait_for()
+
+    # The document opens with it already in place: straight to Finish.
+    _open_document(page, base)
+    page.get_by_text('Your saved signature').wait_for()
+    _finish(page)
+    r = SignatureRequest.objects.get(pk=rid)
+    assert r.status == 'completed'
+    from hajiri.db.models import SavedSignature
+    assert r.signers.get().signature_file is not None
+    assert SavedSignature.objects.filter(user_id=sita.user_id).exists()
+
+
+def test_after_signing_my_boxes_show_what_i_signed(new_page, setup, login_as):
+    base, client, hr, sita, demo = setup
+    login_as(['employee'], employee_id=demo['ram'])
+    data = _sample_pdf()
+    up = client.post('/api/v1/files', {'purpose': 'signature_document', 'filename': 'a.pdf',
+                                       'dataUrl': 'data:application/pdf;base64,' + base64.b64encode(data).decode()},
+                     content_type='application/json', **bearer(hr.token))
+    name_box = {'page': 1, 'kind': 'name', 'x': 0.1, 'y': 0.82, 'w': 0.3, 'h': 0.03}
+    r = client.post('/api/v1/esign/requests', {
+        'fileId': up.json()['file']['id'], 'title': 'Two signers', 'send': True, 'sequential': True,
+        'signers': [{'employeeId': demo['sita'], 'placements': [BOX, name_box]},
+                    {'employeeId': demo['ram'], 'placements': [{**BOX, 'x': 0.55}]}]},
+        content_type='application/json', **bearer(hr.token))
+    assert r.status_code == 201
+    page = new_page()
+    _sign_in(page, base, sita.email)
+    _open_document(page, base)
+    page.get_by_role('button', name='Adopt your signature').click()
+    page.locator('.mantine-SegmentedControl-label', has_text='Type').click()
+    page.get_by_role('textbox', name='Your full name').fill('Sita Sharma')
+    page.get_by_role('button', name='Adopt signature').click()
+    page.get_by_role('textbox', name='Full name', exact=True).fill('Sita K. Sharma')
+    _finish(page)
+    # Reopen while Ram has not signed: my boxes show my typed name and the signature I signed with.
+    page.get_by_role('button', name='Open', exact=True).click()
+    page.wait_for_selector('canvas')
+    page.get_by_text('Sita K. Sharma').wait_for()
+    assert page.get_by_role('img', name='Your signature').first.is_visible()
+    assert page.get_by_text('Ram Thapa signs here').first.is_visible()

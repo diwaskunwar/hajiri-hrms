@@ -6,7 +6,9 @@ import {
   Checkbox,
   Collapse,
   Drawer,
+  FileButton,
   Group,
+  Modal,
   Paper,
   Progress,
   Select,
@@ -16,10 +18,12 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { IconMessageCircle, IconPlayerSkipForward, IconPlus } from '@tabler/icons-react';
+import { IconMessageCircle, IconPaperclip, IconPlayerSkipForward, IconPlus, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ASSIGNEE_LABEL, lifecycle } from '../../api/lifecycle';
+import { uploadFile } from '../../api/files';
+import { ASSIGNEE_LABEL, lifecycle, REQUIREMENT_LABEL } from '../../api/lifecycle';
+import { EmployeePicker } from '../../components/EmployeePicker';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
@@ -90,10 +94,18 @@ export function TaskRow({ task, onChanged, canSkip }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const due = dueTone(task);
-  const set = async (status) => {
+  const [need, setNeed] = useState(false);
+  const set = async (status, extra = {}) => {
+    // A task that asks for a file or an acknowledgement opens its prompt first.
+    if (status === 'done' && !extra.confirmed && ((task.requirement === 'upload' && !task.proof_file_id) || task.requirement === 'acknowledge')) {
+      setNeed(true);
+      return;
+    }
+    const { confirmed, ...body } = extra;
     setBusy(true);
     try {
-      const r = await lifecycle.updateTask(task.id, { status });
+      const r = await lifecycle.updateTask(task.id, { status, ...body });
+      setNeed(false);
       if (r.caseCompleted) toast.ok('Checklist complete.');
       onChanged();
     } catch (e) {
@@ -137,9 +149,20 @@ export function TaskRow({ task, onChanged, canSkip }) {
                 {due.label}
               </Text>
             ) : null}
+            {task.requirement && task.requirement !== 'none' ? (
+              <Badge size="xs" variant="light" color={task.status === 'done' ? 'teal' : 'yellow'}>
+                {REQUIREMENT_LABEL[task.requirement]}
+              </Badge>
+            ) : null}
+            {task.proof_file_id ? (
+              <Anchor size="xs" href={`/api/v1/files/${task.proof_file_id}`} target="_blank" rel="noreferrer">
+                <IconPaperclip size={12} /> proof
+              </Anchor>
+            ) : null}
             {task.status === 'done' ? (
               <Text size="xs" c="dimmed">
-                Done{task.done_by_name ? ` by ${task.done_by_name}` : ''}
+                {task.acknowledged_at ? 'Acknowledged' : 'Done'}
+                {task.done_by_name ? ` by ${task.done_by_name}` : ''}
               </Text>
             ) : null}
             {task.status === 'skipped' ? (
@@ -175,7 +198,53 @@ export function TaskRow({ task, onChanged, canSkip }) {
         </Group>
       </Group>
       <Collapse expanded={open}>{open ? <Comments task={task} /> : null}</Collapse>
+      {need ? <RequirementModal task={task} busy={busy} onClose={() => setNeed(false)} onDone={(extra) => set('done', { ...extra, confirmed: true })} /> : null}
     </div>
+  );
+}
+
+function RequirementModal({ task, busy, onClose, onDone }) {
+  const [uploading, setUploading] = useState(false);
+  const upload = async (file) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const f = await uploadFile(file, 'onboarding_proof');
+      onDone({ proofFileId: f.id });
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setUploading(false);
+    }
+  };
+  return (
+    <Modal opened onClose={onClose} title={task.title} centered>
+      {task.requirement === 'upload' ? (
+        <Stack>
+          <Text size="sm">This task needs a file: upload it (PDF, JPG or PNG) to mark the task done.</Text>
+          <FileButton onChange={upload} accept="application/pdf,image/jpeg,image/png">
+            {(props) => (
+              <Button {...props} leftSection={<IconUpload size={16} />} loading={uploading || busy}>
+                Choose file and finish
+              </Button>
+            )}
+          </FileButton>
+        </Stack>
+      ) : (
+        <Stack>
+          {task.description ? <Text size="sm">{task.description}</Text> : null}
+          <Text size="sm">I confirm I have read and understood this.</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button loading={busy} onClick={() => onDone({})}>
+              I acknowledge
+            </Button>
+          </Group>
+        </Stack>
+      )}
+    </Modal>
   );
 }
 
@@ -185,7 +254,7 @@ export function CaseDrawer({ caseId, onClose, onChanged }) {
   const hr = hasRole('hr');
   const q = useQuery(() => (caseId ? lifecycle.case(caseId) : Promise.resolve(null)), [caseId]);
   const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState({ title: '', assigneeType: 'hr', dueDate: null });
+  const [draft, setDraft] = useState({ title: '', assigneeType: 'hr', dueDate: null, requirement: 'none' });
   const d = q.data;
   const tasks = d?.tasks ?? [];
   const done = tasks.filter((t) => t.status !== 'open').length;
@@ -196,8 +265,13 @@ export function CaseDrawer({ caseId, onClose, onChanged }) {
   const add = async () => {
     if (!caseId) return;
     try {
-      await lifecycle.addTask(caseId, { title: draft.title.trim(), assigneeType: draft.assigneeType, dueDate: draft.dueDate });
-      setDraft({ title: '', assigneeType: 'hr', dueDate: null });
+      await lifecycle.addTask(caseId, {
+        title: draft.title.trim(),
+        assigneeType: draft.assigneeType,
+        dueDate: draft.dueDate,
+        requirement: draft.requirement,
+      });
+      setDraft({ title: '', assigneeType: 'hr', dueDate: null, requirement: 'none' });
       setAdding(false);
       await changed();
     } catch (e) {
@@ -238,6 +312,23 @@ export function CaseDrawer({ caseId, onClose, onChanged }) {
             </Group>
             <Progress value={tasks.length ? (done / tasks.length) * 100 : 0} size="sm" radius="xl" />
           </div>
+          {hr && d.case.kind === 'onboarding' && d.case.status === 'active' ? (
+            <EmployeePicker
+              label="Onboarding buddy"
+              description="A colleague who helps them settle in; buddy tasks are theirs"
+              clearable
+              value={d.case.buddy_employee_id ?? null}
+              onChange={async (v) => {
+                try {
+                  await lifecycle.setBuddy(caseId, v || null);
+                  toast.ok(v ? 'Buddy named.' : 'Buddy removed.');
+                  await changed();
+                } catch (e) {
+                  toast.err(e);
+                }
+              }}
+            />
+          ) : null}
           {tasks.length ? (
             <Paper withBorder p="md">
               <Stack gap="md">
@@ -265,9 +356,16 @@ export function CaseDrawer({ caseId, onClose, onChanged }) {
                       value={draft.assigneeType}
                       allowDeselect={false}
                       onChange={(v) => v && setDraft({ ...draft, assigneeType: v })}
-                      data={['hr', 'manager', 'employee'].map((k) => ({ value: k, label: ASSIGNEE_LABEL[k] }))}
+                      data={['hr', 'manager', 'employee', 'buddy'].map((k) => ({ value: k, label: ASSIGNEE_LABEL[k] }))}
                     />
                     <DateField label="Due" value={draft.dueDate} onChange={(v) => setDraft({ ...draft, dueDate: v })} />
+                    <Select
+                      label="To finish it"
+                      value={draft.requirement}
+                      allowDeselect={false}
+                      onChange={(v) => v && setDraft({ ...draft, requirement: v })}
+                      data={Object.entries(REQUIREMENT_LABEL).map(([value, label]) => ({ value, label }))}
+                    />
                   </Group>
                   <Group justify="flex-end">
                     <Button variant="default" onClick={() => setAdding(false)}>

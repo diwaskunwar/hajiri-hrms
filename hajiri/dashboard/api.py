@@ -27,3 +27,39 @@ def executive(request):
 @authentication_classes(AUTH)
 def me(request):
     return Response(services.me(request.user))
+
+
+@extend_schema(operation_id='dashboard_inbox', responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def inbox(request):
+    """Everything waiting for the signed-in person across modules (hajiri.dashboard.inbox)."""
+    from .inbox import inbox as build
+    return Response(build(request.user))
+
+
+@extend_schema(operation_id='dashboard_cards', request=dict, responses=dict)
+@api_view(['GET', 'PUT', 'DELETE'])
+@authentication_classes(AUTH)
+def cards(request):
+    """My dashboard (hajiri.dashboard.widgets): GET the chosen cards with their numbers, PUT {cards: [keys]} to choose,
+    DELETE to go back to the defaults for your role."""
+    from . import widgets
+    if request.method == 'PUT':
+        keys = (request.data or {}).get('cards') if isinstance(request.data, dict) else None
+        if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+            from hajiri.core.errors import BadRequestError
+            raise BadRequestError('cards is a list of card names')
+        return Response(widgets.save(request.user, keys))
+    if request.method == 'DELETE':
+        return Response(widgets.reset(request.user))
+    return Response(widgets.dashboard(request.user))
+
+
+@extend_schema(operation_id='dashboard_activity', responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def activity(request):
+    """The company's activity log in plain words (hajiri.dashboard.activity), for HR and administrators."""
+    from .activity import activity_log
+    return Response(activity_log(request.user, request.query_params.dict()))

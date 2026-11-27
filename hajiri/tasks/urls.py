@@ -13,6 +13,11 @@ urlpatterns = [
     path('api/v1/tasks/reports/boards/<str:board_id>', api.BoardReportView.as_view(), name='api_board_report'),
     path('api/v1/tasks/people', api.PeopleView.as_view(), name='api_people'),
     path('api/v1/tasks/my/todo', api.MyTodoView.as_view(), name='api_my_todo'),
+    path('api/v1/tasks/my/calendar', api.CalendarView.as_view(), name='api_tasks_calendar'),
+    path('api/v1/tasks/templates', api.TemplatesView.as_view(), name='api_task_templates'),
+    path('api/v1/tasks/templates/<str:template_id>', api.TemplateView.as_view(), name='api_task_template'),
+    path('api/v1/tasks/boards/<str:board_id>/from-template/<str:template_id>', api.BoardFromTemplateView.as_view(),
+         name='api_board_from_template'),
     path('api/v1/tasks/checklist/<str:item_id>', api.ChecklistItemView.as_view(), name='api_checklist_item'),
     path('api/v1/tasks/attachments/<str:att_id>', api.AttachmentView.as_view(), name='api_attachment'),
     path('api/v1/tasks/attachments/<str:att_id>/file', api.AttachmentFileView.as_view(), name='api_attachment_file'),
@@ -20,4 +25,6 @@ urlpatterns = [
     path('api/v1/tasks/<str:task_id>/checklist', api.TaskChecklistView.as_view(), name='api_task_checklist'),
     path('api/v1/tasks/<str:task_id>/comments', api.TaskCommentsView.as_view(), name='api_task_comments'),
     path('api/v1/tasks/<str:task_id>/attachments', api.TaskAttachmentsView.as_view(), name='api_task_attachments'),
+    path('api/v1/tasks/<str:task_id>/watch', api.TaskWatchView.as_view(), name='api_task_watch'),
+    path('api/v1/tasks/<str:task_id>/time', api.TaskTimeView.as_view(), name='api_task_time'),
 ]

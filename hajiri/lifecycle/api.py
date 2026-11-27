@@ -37,7 +37,7 @@ from hajiri.people.serializers import one_of
 
 from . import service as svc
 from .filters import AssetFilter
-from .serializers import (CASE_KINDS, CASE_STATUSES, AddTaskIn, AssetIn, AssetQuery, AssetTypeIn, AssetUpdateIn, AssignAssetIn,
+from .serializers import (CASE_KINDS, CASE_STATUSES, AddTaskIn, BuddyIn, AssetIn, AssetQuery, AssetTypeIn, AssetUpdateIn, AssignAssetIn,
                           CancelExitIn, CommentIn, CompleteExitIn, ConfirmIn, InterviewIn, PolicyIn, ProbationQuery, QuestionsIn,
                           RecordExitIn, ResignIn, ReturnAssetIn, ReviewIn, StartCaseIn, TemplateIn, UpdateExitIn, UpdateTaskIn)
 from .service import (EXIT_KINDS, TASK_COLS, apply_confirmation, can_complete_task, can_view_case, clearance_blockers,  # noqa: F401
@@ -54,7 +54,7 @@ ASSIGNEE_LABEL = {'hr': 'HR', 'manager': 'Manager', 'employee': 'Employee', 'use
 RESIGN_REASONS = ['Better pay', 'Career growth', 'Work-life balance', 'Manager or team', 'Relocation', 'Further studies', 'Health or family', 'Other']
 CONDITIONS = tuple(Asset.Condition.values)
 CASE_COLS = ('id', 'company_id', 'employee_id', 'kind', 'template_id', 'anchor_date', 'status', 'exit_id', 'started_by', 'created_at',
-             'completed_at')
+             'completed_at', 'buddy_employee_id')
 
 
 def _s(r: dict | None, *keys: str) -> dict | None:
@@ -150,7 +150,7 @@ def save_settings(user: AuthUser, body: dict) -> dict:
 TEMPLATE_COLS = ('id', 'company_id', 'kind', 'name', 'description', 'branch_id', 'org_unit_id', 'is_default', 'active', 'created_at',
                  'updated_at')
 TEMPLATE_TASK_COLS = ('id', 'template_id', 'sort', 'title', 'description', 'department', 'assignee_type', 'assignee_user_id',
-                      'due_offset_days', 'link')
+                      'due_offset_days', 'link', 'requirement')
 
 
 def templates(user: AuthUser, kind: str | None = None) -> list[dict]:
@@ -209,7 +209,7 @@ def save_template(user: AuthUser, id_: str | None, body: dict) -> str:
         LifecycleTemplateTask.objects.bulk_create([
             LifecycleTemplateTask(template_id=tid, sort=i, title=t['title'], description=t.get('description'), department=t.get('department'),
                                   assignee_type=t['assigneeType'], assignee_user_id=t.get('assigneeUserId') if t['assigneeType'] == 'user' else None,
-                                  due_offset_days=t['dueOffsetDays'], link=t.get('link'))
+                                  due_offset_days=t['dueOffsetDays'], link=t.get('link'), requirement=t.get('requirement') or 'none')
             for i, t in enumerate(b['tasks'])])
         audit('update' if id_ else 'create', 'lifecycle_template', actor_id=user.id, row_id=tid,
               after={'name': b['name'], 'kind': b['kind'], 'tasks': len(b['tasks'])})
@@ -253,7 +253,7 @@ def start_onboarding(user: AuthUser, body: dict) -> str:
 
 def load_case(user: AuthUser, id_: str) -> dict:
     c = _s(LifecycleCase.objects.for_company(user.company_id).filter(pk=parse_uuid(str(id_))).values(*CASE_COLS).first(),
-           'id', 'company_id', 'employee_id', 'exit_id', 'template_id', 'started_by')
+           'id', 'company_id', 'employee_id', 'exit_id', 'template_id', 'started_by', 'buddy_employee_id')
     if not c or not can_view_case(user, c):
         raise NotFoundError('checklist not found')
     return c
@@ -307,7 +307,7 @@ def add_task(user: AuthUser, case_id: str, body: dict) -> dict:
             case_id=c['id'], company_id=c['company_id'], employee_id=c['employee_id'], sort=last + 1, title=b['title'],
             description=b.get('description'), department=b.get('department'), assignee_type=b['assigneeType'],
             assignee_user_id=b.get('assigneeUserId') if b['assigneeType'] == 'user' else None, due_date=b.get('dueDate'),
-            link=b.get('link'))
+            link=b.get('link'), requirement=b.get('requirement') or 'none')
         t = task_row(LifecycleTask.objects.filter(pk=created.pk).values(*TASK_COLS).get())
         for uid in responsible_users(t):
             if uid != user.id:
@@ -349,7 +349,9 @@ def update_task(user: AuthUser, id_: str, body: dict) -> dict:
     if status in (TaskStatus.DONE, TaskStatus.SKIPPED):
         sets.update(done_by_id=user.id, done_at=Now())
     elif status == TaskStatus.OPEN:
-        sets.update(done_by_id=None, done_at=None)
+        sets.update(done_by_id=None, done_at=None, acknowledged_at=None)
+    if status == TaskStatus.DONE:
+        sets.update(_requirement_met(user, t, b))
     if 'dueDate' in b:
         sets['due_date'] = b['dueDate']
     if b.get('assigneeType'):
@@ -370,6 +372,49 @@ def update_task(user: AuthUser, id_: str, body: dict) -> dict:
              .update(status=CaseStatus.ACTIVE, completed_at=None))
         audit('update', 'lifecycle_task', actor_id=user.id, row_id=t['id'], before={'status': t['status']}, after=b)
     return {'task': u, 'caseCompleted': completed}
+
+
+def _requirement_met(user: AuthUser, t: dict, b: dict) -> dict:
+    """What closing a task needs: an uploaded proof (attached to the task here), or the acknowledgement of the person
+    it is for (HR may skip such a task, not acknowledge for them)."""
+    from hajiri.files.store import attach_file
+    req = t.get('requirement') or 'none'
+    if req == 'upload':
+        if b.get('proofFileId'):
+            attach_file(company_id=t['company_id'], file_id=b['proofFileId'], user_id=user.id, purpose='onboarding_proof',
+                        attached_to=f"lifecycle_task:{t['id']}")
+            return {'proof_file_id': b['proofFileId']}
+        if not t.get('proof_file_id'):
+            raise BadRequestError('this task needs a file: upload it to mark the task done')
+    if req == 'acknowledge':
+        mine = (t['assignee_type'] == 'employee' and user.employee_id == str(t['employee_id'])) or \
+            (t['assignee_type'] == 'user' and str(t.get('assignee_user_id')) == user.id)
+        if not mine and t['assignee_type'] in ('employee', 'user'):
+            raise ForbiddenError('only the person this task is for can acknowledge it; HR may skip it instead')
+        return {'acknowledged_at': Now()}
+    return {}
+
+
+def set_buddy(user: AuthUser, case_id: str, body: dict) -> dict:
+    """Name (or clear) the new joiner's onboarding buddy; buddy tasks become theirs."""
+    _require(user, 'hr')
+    c = load_case(user, case_id)
+    b = plain(validate(BuddyIn, body))
+    emp_id = b.get('employeeId')
+    if emp_id:
+        if str(emp_id) == str(c['employee_id']):
+            raise BadRequestError('the buddy is someone other than the new joiner')
+        if not Employee.objects.for_company(c['company_id']).filter(pk=emp_id, status='active').exists():
+            raise NotFoundError('employee not found')
+    with transaction.atomic():
+        LifecycleCase.objects.for_company(c['company_id']).filter(pk=c['id']).update(buddy_employee_id=emp_id)
+        audit('update', 'lifecycle_case', actor_id=user.id, row_id=c['id'], after={'buddyEmployeeId': emp_id})
+        uid = user_id_for_employee(emp_id) if emp_id else None
+        if uid and uid != user.id:
+            name = Employee.objects.for_company(c['company_id']).filter(pk=c['employee_id']).values_list('name_en', flat=True).first()
+            notify(company_id=c['company_id'], user_id=uid, template='lifecycle.buddy', title='You are an onboarding buddy',
+                   body=f'Help {name} settle in.', payload={'caseId': c['id']})
+    return {'ok': True, 'buddyEmployeeId': emp_id}
 
 
 def comments(user: AuthUser, task_id: str) -> list[dict]:
@@ -400,7 +445,8 @@ def my_tasks(user: AuthUser) -> list[dict]:
 
 def my_tasks_page(user: AuthUser) -> dict:
     """Open checklist tasks for me: as the employee, as the named person, as the line manager (on the later of today
-    and the case's anchor date), and, for HR, HR's tasks and manager tasks of people with no manager. The first 200
+    and the case's anchor date), as the onboarding buddy, and, for HR, HR's tasks and manager and buddy tasks with
+    nobody to do them. The first 200
     by due date, with `total` (all of them), so a screen can say when some are not shown."""
     today = npt_today()
     manager_then = Subquery(
@@ -411,9 +457,11 @@ def my_tasks_page(user: AuthUser) -> dict:
     A = LifecycleTask.AssigneeType
     mine = Q(assignee_type=A.USER, assignee_user_id=user.id)
     if me:
-        mine |= Q(assignee_type=A.EMPLOYEE, employee_id=me) | Q(assignee_type=A.MANAGER, line_manager=me)
+        mine |= (Q(assignee_type=A.EMPLOYEE, employee_id=me) | Q(assignee_type=A.MANAGER, line_manager=me)
+                 | Q(assignee_type=A.BUDDY, case__buddy_employee_id=me))
     if _is_hr(user):
-        mine |= Q(assignee_type=A.HR) | Q(assignee_type=A.MANAGER, line_manager__isnull=True)
+        mine |= (Q(assignee_type=A.HR) | Q(assignee_type=A.MANAGER, line_manager__isnull=True)
+                 | Q(assignee_type=A.BUDDY, case__buddy_employee_id__isnull=True))
     qs = (LifecycleTask.objects.for_company(company_id_of(user)).filter(case__status=CaseStatus.ACTIVE, status=TaskStatus.OPEN)
           .annotate(line_manager=manager_then, kind=F('case__kind'), employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'),
                     own=_flag(Q(employee_id=me)) if me else Value(False, output_field=BooleanField()))

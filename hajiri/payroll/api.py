@@ -286,6 +286,15 @@ def bonus_run(request):
     return _created(services.create_bonus_run(request.user, _body(request)))
 
 
+@extend_schema(request=s.FestivalRunIn, responses={201: dict})
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def festival_run(request):
+    return _created(services.create_festival_run(request.user, _body(request)))
+
+
 @extend_schema(responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)

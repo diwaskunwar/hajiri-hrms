@@ -1354,17 +1354,20 @@ def hire(user: AuthUser, app_id: str, body: dict) -> str:
             raise BadRequestError('probation end cannot be before join date')
         # Labour Act 2074 Sec 13: at most six months of probation.
         labour.check_probation_end(date.fromisoformat(join_date), b.get('probationEnd') and date.fromisoformat(b['probationEnd']))
+        from hajiri.workforce.work_week import defaults_for
+        start = defaults_for(company_id, b.get('branchId') or job['branch_id'])
         emp = Employee.objects.create(
             company_id=company_id, emp_code=b['empCode'], name_en=app['name'], gender=b.get('gender'), join_date=join_date,
             designation=b.get('designation') or offer['designation'], phone=app['phone'], email=app['email'],
-            probation_end=b.get('probationEnd'), weekly_off_days=[6], regime=Employee.Regime.SSF)
+            probation_end=b.get('probationEnd'), weekly_off_days=start['weeklyOffDays'], regime=Employee.Regime.SSF)
         emp_id = str(emp.id)
         EmployeeAssignment.objects.create(
             employee_id=emp_id, valid=DateRange(date.fromisoformat(join_date), None), branch_id=b.get('branchId') or job['branch_id'],
             org_unit_id=b['orgUnitId'] if 'orgUnitId' in b else job['org_unit_id'],
             manager_id=b['managerId'] if 'managerId' in b else job['hiring_manager_id'], employment_type=b['employmentType'])
-        if b.get('shiftId'):
-            ShiftAssignment.objects.create(employee_id=emp_id, shift_id=b['shiftId'], valid=DateRange(date.fromisoformat(join_date), None))
+        if b.get('shiftId') or start['shiftId']:
+            ShiftAssignment.objects.create(employee_id=emp_id, shift_id=b.get('shiftId') or start['shiftId'],
+                                           valid=DateRange(date.fromisoformat(join_date), None))
         stages = job['stages']
         App.objects.filter(pk=app['id']).update(status=App.Status.HIRED, stage=stages[-1], furthest_stage=len(stages) - 1,
                                                 hired_employee_id=emp_id, closed_at=Now(), stage_changed_at=Now())

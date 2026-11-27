@@ -60,9 +60,11 @@ def company_header(user: AuthUser) -> dict:
     except BsRangeError:
         today_bs = None
     pick = lambda k, d: profile.get(k) if profile.get(k) is not None else d  # noqa: E731 - the TS `??`
+    language = get_setting(user.company_id, 'language.policy') or parse_setting('language.policy', {})
     return {'company': {**c, 'nameEn': pick('nameEn', c['name_en']), 'nameNe': pick('nameNe', c['name_ne']),
                         'logoDataUrl': profile.get('logoDataUrl'), 'address': profile.get('address')},
-            'today': {'ad': today_ad, 'bs': today_bs}}
+            'today': {'ad': today_ad, 'bs': today_bs},
+            'language': language}
 
 
 def list_settings(user: AuthUser) -> dict:
@@ -101,6 +103,9 @@ def put_setting(user: AuthUser, key: str, body) -> dict:
     parsed = parse_setting(key, body)
     if key == 'attendance.policy':
         parsed['version'] = policy_version(parsed)
+    if key == 'workforce.defaults':
+        from hajiri.workforce.work_week import check_defaults
+        check_defaults(cid, parsed)
     before = get_setting(cid, key)
     change = None
     if key in safeguards.KEYS:

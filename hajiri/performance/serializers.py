@@ -112,6 +112,8 @@ class CheckinIn(serializers.Serializer):
 
 class KpiIn(serializers.Serializer):
     designation = _text(120, required=False)
+    # The job family whose KPI library this belongs to (jobs catalogue).
+    familyId = serializers.UUIDField(required=False, allow_null=True)
     title = _text(200)
     description = _text(2000, required=False)
     measure = serializers.ChoiceField(MEASURES, default=PerfKeyResult.Measure.NUMBER)

@@ -45,6 +45,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { addDays, fmtDateShort, fmtMoney, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PreboardingPanel } from './PreboardingPanel';
 import { ApplicationStatusBadge, fmtWhen, ICON, OfferStatusBadge, openInTab, ScoreBadge, useLookups } from './shared';
 
 export const DEFAULT_CRITERIA = ['Skills', 'Experience', 'Communication', 'Culture fit'];
@@ -902,6 +903,7 @@ export function CandidateDrawer({ applicationId, onClose, onChanged }) {
                       </Group>
                     </Paper>
                   ))}
+                  {hr ? <PreboardingPanel appId={a.id} offer={openOffer} onChanged={() => q.reload()} /> : null}
                 </Stack>
               </Tabs.Panel>
             ) : null}

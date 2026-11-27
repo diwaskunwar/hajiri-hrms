@@ -39,6 +39,10 @@ NARROWER: dict[str, frozenset[str]] = {
     'bs_calendar_correction': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
     # Reset links are marked used or revoked, never removed: the record of who reset whose password stays.
     'password_reset_token': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # The audit trail of e-signature requests: read and add only (its trigger refuses UPDATE and DELETE too).
+    'signature_event': frozenset({'SELECT', 'INSERT'}),
+    # Who acknowledged a job description: append-only.
+    'jd_acknowledgement': frozenset({'SELECT', 'INSERT'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})
@@ -96,6 +100,36 @@ FULL: frozenset[str] = frozenset({
     # Contractor payments (hajiri/contractors): agreed rates, bills and wage sheets and their lines. A payment is
     # cancelled or rejected by a status change and kept; only a draft's lines are replaced.
     'contract_rate', 'contractor_payment', 'contractor_payment_line',
+}) | frozenset({
+    # E-signatures (hajiri/esign): a draft's signers are replaced while it is edited; a request is never deleted, it
+    # is voided, completed or declined by a status change.
+    'signature_request', 'signature_signer',
+    # A person's saved signature: replaced or removed by them.
+    'saved_signature',
+}) | frozenset({
+    # Finance (hajiri/finance): the chart of accounts and posting map are edited; journals are voided by a status
+    # change and kept (their lines are replaced only while a voucher is regenerated); bank file layouts are edited;
+    # a statutory deposit recorded by mistake is removed.
+    'gl_account', 'gl_mapping', 'journal_entry', 'journal_line', 'bank_file_format', 'statutory_deposit',
+}) | frozenset({
+    # Job architecture (hajiri/jobs): families, grades and drafts are edited and removed; a published job description
+    # is retired by a status change; merit proposals are rebuilt while their cycle is a draft.
+    'job_family', 'job_grade', 'job_description', 'merit_cycle', 'merit_proposal',
+}) | frozenset({
+    # Pre-boarding (hajiri/hiring/preboarding.py): an invite moves through its statuses (revoked, never deleted while
+    # the application stands); a candidate's upload is replaced by a new one of the same kind.
+    'preboarding_invite', 'preboarding_file',
+}) | frozenset({
+    # Work tracking (hajiri/tasks/work.py): people stop watching a task; task templates are edited and removed.
+    'task_watcher', 'task_template',
+}) | frozenset({
+    # Insights (hajiri/dashboard/widgets.py, hajiri/reports/schedules.py): a person's dashboard cards are replaced;
+    # report schedules are edited, paused and removed.
+    'dashboard_layout', 'report_schedule',
+}) | frozenset({
+    # Per-person settings (0050_personal): a person's attendance rules are edited or cleared; contract records are
+    # corrected; push devices come and go; the VAPID key row is made once; a person's preferences (0051) are replaced.
+    'employee_attendance_rule', 'employee_contract', 'push_subscription', 'push_key', 'user_preference',
 })
 
 

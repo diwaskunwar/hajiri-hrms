@@ -33,11 +33,12 @@ from hajiri.core.users import company_users
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (
     AppUser, CompanyMembership, Employee, EmployeeAssignment, Task, TaskAssignee, TaskAttachment, TaskBoard,
-    TaskBoardMember, TaskChecklistItem, TaskComment, TaskReminderSent,
+    TaskBoardMember, TaskChecklistItem, TaskComment, TaskReminderSent, TaskWatcher,
 )
 from hajiri.files.store import attach_file, delete_file, read_file
 from hajiri.notifications.service import notify
 
+from . import work
 from .serializers import (
     AttachmentIn, BoardIn, BoardPatchIn, ChecklistIn, ChecklistPatchIn, ColumnsIn, CommentIn, MembersIn, TaskIn,
     TaskPatchIn,
@@ -62,7 +63,8 @@ MAX_ATTACHMENTS = 10
 
 _BOARD_FIELDS = ('id', 'company_id', 'kind', 'name', 'owner_user_id', 'columns', 'archived_at', 'created_at')
 _TASK_FIELDS = ('id', 'board_id', 'column_id', 'title', 'description', 'priority', 'due_date', 'labels', 'position',
-                'created_by', 'completed_at', 'created_at', 'updated_at')
+                'created_by', 'completed_at', 'created_at', 'updated_at', 'parent_id', 'start_date', 'recurrence', 'goal_id',
+                'project_id')
 _PRIORITY_RANK = Case(When(priority=Priority.URGENT, then=0), When(priority=Priority.HIGH, then=1),
                       When(priority=Priority.NORMAL, then=2), default=3, output_field=IntegerField())
 
@@ -92,12 +94,18 @@ def tasks() -> models.QuerySet:
     return Task.objects.annotate(
         assignees=ArraySubquery(assignees),
         checklist_total=_count(TaskChecklistItem), checklist_done=_count(TaskChecklistItem, done=True),
-        comments=_count(TaskComment), attachments=_count(TaskAttachment))
+        comments=_count(TaskComment), attachments=_count(TaskAttachment),
+        subtasks_total=_count(Task, 'parent', archived_at__isnull=True),
+        subtasks_done=_count(Task, 'parent', archived_at__isnull=True, completed_at__isnull=False))
 
 
 def _task_rows(qs: models.QuerySet, *extra: str) -> list[dict]:
-    return [_row(r) for r in qs.values(*_TASK_FIELDS, 'assignees', 'checklist_total', 'checklist_done', 'comments',
-                                       'attachments', *extra)]
+    rows = [_row(r) for r in qs.values(*_TASK_FIELDS, 'assignees', 'checklist_total', 'checklist_done', 'comments',
+                                       'attachments', 'subtasks_total', 'subtasks_done', *extra)]
+    for r in rows:
+        if r.get('start_date') is not None and not isinstance(r['start_date'], str):
+            r['start_date'] = r['start_date'].isoformat()
+    return rows
 
 
 def _board_row(b: TaskBoard) -> dict:
@@ -397,15 +405,21 @@ def create_task(user: AuthUser, board_id: str, body: dict) -> dict:
     assignees = ([board['owner_user_id']] if board['kind'] == Kind.PERSONAL
                  else list(dict.fromkeys(b['assigneeIds'])))
     assert_assignable(board, assignees)
+    links = work.check_links(board['company_id'], board, b)
+    if links.get('recurrence') and not b.get('dueDate'):
+        raise BadRequestError('a repeating task needs a due date')
+    if links.get('start_date') and b.get('dueDate') and links['start_date'] > b['dueDate']:
+        raise BadRequestError('the start date is after the due date')
     with transaction.atomic():
         pos = (Task.objects.filter(board_id=board['id'], column_id=column)
                .aggregate(p=Coalesce(Max('position'), 0.0))['p'] + 1)
         t = Task.objects.create(
             company_id=board['company_id'], board_id=board['id'], column_id=column, title=b['title'],
             description=b.get('description'), priority=b['priority'], due_date=b.get('dueDate'), labels=b['labels'],
-            position=pos, created_by_id=user.id, completed_at=Now() if col.get('done') else None)
+            position=pos, created_by_id=user.id, completed_at=Now() if col.get('done') else None, **links)
         task = {'id': str(t.id), 'title': t.title, 'due_date': b.get('dueDate')}
         TaskAssignee.objects.bulk_create([TaskAssignee(task=t, user_id=i) for i in assignees], ignore_conflicts=True)
+        TaskWatcher.objects.bulk_create([TaskWatcher(task=t, user_id=user.id)], ignore_conflicts=True)
         notify_assigned(user, task, board, assignees)
     return task
 
@@ -448,7 +462,8 @@ def get_task(user: AuthUser, task_id: str) -> dict:
     return {'task': full_task(tid),
             'board': {'id': board['id'], 'name': board['name'], 'kind': board['kind'], 'columns': board['columns']},
             'access': access, 'members': members(board) if board['kind'] == Kind.TEAM else [],
-            'checklist': checklist, 'comments': comments, 'attachments': attachments}
+            'checklist': checklist, 'comments': comments, 'attachments': attachments,
+            **work.extras(board['company_id'], task, user.id)}
 
 
 def update_task(user: AuthUser, task_id: str, body: dict) -> dict:
@@ -477,9 +492,14 @@ def update_task(user: AuthUser, task_id: str, body: dict) -> dict:
     if col:
         changes['column_id'] = col['id']
         changes['completed_at'] = Coalesce('completed_at', Now()) if col.get('done') else None
+    changes.update(work.check_links(board['company_id'], board, b, task['id']))
+    finishing = bool(col and col.get('done') and not task.get('completed_at'))
     with transaction.atomic():
         if changes:
             Task.objects.filter(pk=task['id']).update(**changes, updated_at=Now())
+        if finishing:
+            work.next_occurrence(board['company_id'], task['id'], user.id)
+            work.tell_watchers_done(user, task)
         if 'assigneeIds' in keys and b.get('assigneeIds') is not None and board['kind'] == Kind.TEAM:
             ids = list(dict.fromkeys(b['assigneeIds']))
             assert_assignable(board, ids)
@@ -568,6 +588,7 @@ def add_comment(user: AuthUser, task_id: str, body: dict) -> dict:
         for uid in sorted(to - {str(user.id)}):
             notify(company_id=board['company_id'], user_id=uid, template='tasks.comment', title='New comment on a task',
                    body=f"{user.name} commented on “{task['title']}”.", payload={'taskId': task['id']})
+        work.after_comment(user, task, board, str(c.id), b['body'], to)
     # id and created_at are database defaults, returned by the INSERT.
     return {'id': str(c.id), 'body': c.body, 'created_at': c.created_at, 'user_id': str(user.id), 'name': user.name}
 

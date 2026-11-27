@@ -1,5 +1,5 @@
 import { Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { IconCoins, IconPlus, IconReceipt2 } from '@tabler/icons-react';
+import { IconCoins, IconConfetti, IconPlus, IconReceipt2 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
@@ -37,6 +37,7 @@ export default function PayrollHubPage() {
   const [noticePay, setNoticePay] = useState('');
   const [busy, setBusy] = useState(false);
   const [bonus, setBonus] = useState(false);
+  const [festival, setFestival] = useState(false);
   const [profit, setProfit] = useState(0);
   const [fy, setFy] = useState(bs ? (bs.month >= 4 ? bs.year : bs.year - 1) - 1 : 2082);
   const rows = runs.data?.runs ?? [];
@@ -75,6 +76,20 @@ export default function PayrollHubPage() {
       setBusy(false);
     }
   };
+  const createFestival = async () => {
+    setBusy(true);
+    try {
+      const p = await payApi.createPeriod(ym.year, ym.month);
+      const r = await payApi.festivalRun({ periodId: p.period.id });
+      toast.ok('Festival allowance run created. Start with the pre-flight checks.');
+      setFestival(false);
+      nav(`/payroll/runs/${r.id}`);
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   const periodCount = periods.data?.periods.length ?? 0;
   const empty = !runs.loading && !runs.error && rows.length === 0;
 
@@ -85,6 +100,9 @@ export default function PayrollHubPage() {
         subtitle="Each run moves through pre-flight, inputs, review, HR approval and lock, then gives you the salary sheet. Locked runs never change; corrections go in a supplementary run."
         actions={
           <>
+            <Button variant="default" leftSection={<IconConfetti size={16} stroke={1.6} />} onClick={() => setFestival(true)}>
+              Festival allowance run
+            </Button>
             <Button variant="default" leftSection={<IconCoins size={16} stroke={1.6} />} onClick={() => setBonus(true)}>
               Bonus run
             </Button>
@@ -211,6 +229,26 @@ export default function PayrollHubPage() {
             </Button>
             <Button loading={busy} onClick={createRun}>
               Create pay run
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal opened={festival} onClose={() => setFestival(false)} title="Festival allowance run (Dashain)" centered>
+        <Stack>
+          <Text size="sm" c="dimmed">
+            Pays the festival allowance before the festival, apart from salary: one month&apos;s basic salary, pro-rated for people who
+            joined during the fiscal year, as the payroll rules set it (Labour Act, section 37). Anyone already paid it this fiscal year
+            is left out, and the regular run of the festival month will not pay it again. People on a daily or hourly wage are listed
+            in pre-flight to pay by hand. Confirm the amounts with your accountant before locking.
+          </Text>
+          <BsMonthPicker label="Pay period" value={ym} onChange={setYm} />
+          <Group justify="flex-end" mt="xs">
+            <Button variant="default" onClick={() => setFestival(false)}>
+              Cancel
+            </Button>
+            <Button loading={busy} onClick={createFestival}>
+              Create festival run
             </Button>
           </Group>
         </Stack>

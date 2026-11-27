@@ -508,6 +508,30 @@ def update_shift(user: AuthUser, shift_id: str, body: dict) -> dict:
     return {'ok': True, 'recomputeQueued': len(emps)}
 
 
+def grace_for_all(user: AuthUser, body: dict) -> dict:
+    """One grace for the whole company: every shift gets the same minutes for coming late and leaving early. People
+    with their own rules (employee_attendance_rule) keep them."""
+    _require_module(user, 'attendance')
+    sets = {}
+    for key, col in (('graceInMin', 'grace_in_min'), ('graceOutMin', 'grace_out_min')):
+        v = (body or {}).get(key)
+        if v is None:
+            continue
+        if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 240:
+            raise BadRequestError('grace is a whole number of minutes from 0 to 240')
+        sets[col] = v
+    if not sets:
+        raise BadRequestError('give the grace minutes')
+    with transaction.atomic():
+        n = Shift.objects.for_company(user.company_id).update(**sets)
+        emps = list(ShiftAssignment.objects.for_company(user.company_id).filter(valid__contains=npt_today())
+                    .values_list('employee_id', flat=True))
+        today = _today()
+        enqueue_recompute([(e, d) for e in emps for d in date_range(f'{today[:8]}01', today)], 'shift_rules_changed')
+        audit('update', 'shift', actor_id=user.id, after={'allShifts': True, **sets})
+    return {'ok': True, 'shifts': n}
+
+
 def delete_shift(user: AuthUser, shift_id: str) -> dict:
     """Refuse to delete a shift that employees still use; the UI reassigns first (destructive-action rule)."""
     _require_module(user, 'attendance')

@@ -11,3 +11,5 @@ pillow==13.0.0
 pyuca==1.2
 segno==1.6.6
 cryptography==50.0.2
+pyHanko==0.38.2
+pywebpush==2.5.0

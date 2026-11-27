@@ -2,7 +2,7 @@ from django.urls import path
 
 # JSON API for the React app and Bearer-token clients (TS: /api/v1/hiring/...). Ids are <str:...> so the services
 # answer a malformed one with the TS 400 "Invalid UUID".
-from . import api
+from . import api, preboarding_api as pb
 
 H = 'api/v1/hiring'
 urlpatterns = [
@@ -29,6 +29,15 @@ urlpatterns = [
     path(f'{H}/offers/<str:id>/letter', api.OfferLetterView.as_view(), name='api_offer_letter'),
     path(f'{H}/offers/<str:id>/respond', api.OfferRespondView.as_view(), name='api_offer_respond'),
     path(f'{H}/offers/<str:id>/withdraw', api.OfferWithdrawView.as_view(), name='api_offer_withdraw'),
+    path(f'{H}/offers/<str:id>/preboarding', pb.OfferPreboardingView.as_view(), name='api_offer_preboarding'),
+    path(f'{H}/applications/<str:id>/preboarding', pb.ApplicationPreboardingView.as_view(), name='api_application_preboarding'),
+    path(f'{H}/preboarding/<str:id>/revoke', pb.PreboardingRevokeView.as_view(), name='api_preboarding_revoke'),
+    path(f'{H}/preboarding/<str:id>/files/<str:file_id>', pb.PreboardingFileView.as_view(), name='api_preboarding_file'),
+    path('api/v1/public/preboarding/<str:token>', pb.PortalView.as_view(), name='api_public_preboarding'),
+    path('api/v1/public/preboarding/<str:token>/respond', pb.RespondView.as_view(), name='api_public_preboarding_respond'),
+    path('api/v1/public/preboarding/<str:token>/details', pb.DetailsView.as_view(), name='api_public_preboarding_details'),
+    path('api/v1/public/preboarding/<str:token>/files', pb.FilesView.as_view(), name='api_public_preboarding_files'),
+    path('api/v1/public/preboarding/<str:token>/files/<str:file_id>', pb.FileView.as_view(), name='api_public_preboarding_file'),
     path(f'{H}/lookups', api.LookupsView.as_view(), name='api_lookups'),
     path(f'{H}/reports', api.ReportsView.as_view(), name='api_reports'),
     path(f'{H}/policy', api.PolicyView.as_view(), name='api_policy'),
