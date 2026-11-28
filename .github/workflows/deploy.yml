@@ -1,0 +1,69 @@
+# Production deploy (Vercel). Only the working branch goes live, never main, and only after CI is fully green on
+# that exact commit. Run it by hand from the Actions tab to redeploy.
+#
+# Needs three repository secrets (Settings → Secrets and variables → Actions):
+#   VERCEL_TOKEN       a token from vercel.com/account/tokens, scoped to the team
+#   VERCEL_ORG_ID      "orgId" in .vercel/project.json
+#   VERCEL_PROJECT_ID  "projectId" in .vercel/project.json
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [feature/hris-redesign-2026]
+  workflow_dispatch:
+
+# One deploy at a time; a newer one waits instead of cancelling a deploy halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  production:
+    name: Deploy to production
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Only the working branch
+        if: github.event_name == 'workflow_dispatch' && github.ref_name != 'feature/hris-redesign-2026'
+        run: |
+          echo "Production deploys come from feature/hris-redesign-2026 only (got ${{ github.ref_name }})."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          # The commit CI tested, not whatever the branch points to now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the Vercel CLI
+        run: npm install --global vercel@latest
+      - name: Deploy
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          url=$(vercel deploy --prod --yes --token "$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test
+        run: |
+          for path in /health /; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 5 --retry-all-errors \
+              "https://hajiri-hrms.vercel.app$path")
+            echo "$path → $code"
+            test "$code" = 200
+          done
