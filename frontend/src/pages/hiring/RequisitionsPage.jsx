@@ -182,7 +182,7 @@ export default function RequisitionsPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Requisitions"
+        title="Job requests"
         subtitle="Ask for a new or replacement hire. HR approves it, then opens a job for it."
         actions={
           <Button leftSection={<IconPlus {...ICON} />} onClick={() => setCreating(true)}>

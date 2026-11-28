@@ -202,6 +202,11 @@ export function LeaveApplyForm({ employeeId, onDone }) {
             </Text>{' '}
             of {preview.available.toFixed(1)} days
           </Text>
+          {preview.teamOff?.length ? (
+            <Text size="sm" mt={6} c="orange.8" fw={500}>
+              Also off from your team: {preview.teamOff.join(', ')}. Your manager will see this too.
+            </Text>
+          ) : null}
         </Alert>
       ) : null}
       {suggestion ? (

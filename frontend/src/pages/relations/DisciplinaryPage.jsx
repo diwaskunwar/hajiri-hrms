@@ -539,7 +539,7 @@ export default function DisciplinaryPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Disciplinary"
+        title="Warnings"
         subtitle="Open a case, ask the employee to explain, then decide. Cases are HR only; the employee sees a case once you send a notice or decide."
         actions={
           <>

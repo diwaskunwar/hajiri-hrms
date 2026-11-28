@@ -129,6 +129,7 @@ def test_typed_signature_with_fields(new_page, setup):
     assert values[0] is None and values[1] == 'Sita K. Sharma' and values[3] == 'NS-0042' and values[2]
     # Closing and reopening the page must not crash (pdf.js document clean-up).
     page.goto(f'{base}/me/profile/sign')
+    page.get_by_text('Signed copy').first.wait_for(timeout=30000)   # the list has loaded with the finished copy
     page.get_by_role('button', name='Open', exact=True).click()
     page.wait_for_selector('canvas', timeout=15000)
     page.keyboard.press('Escape')

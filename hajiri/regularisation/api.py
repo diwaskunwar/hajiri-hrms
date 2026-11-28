@@ -24,7 +24,8 @@ class RequestsView(APIView):
 
     @extend_schema(parameters=[CorrectionQueryIn], responses=CorrectionListOut)
     def get(self, request):
-        return Response({'requests': services.list_requests(request.user, request.query_params.dict())})
+        return Response({'requests': services.list_requests(request.user, request.query_params.dict()),
+                         'limits': services.my_limits(request.user)})
 
     @extend_schema(request=CorrectionIn, responses={201: CorrectionCreatedOut})
     def post(self, request):

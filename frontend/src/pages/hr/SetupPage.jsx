@@ -154,7 +154,7 @@ export default function SetupPage() {
   return (
     <Stack gap="md">
       <PageHeader
-        title="Setup checklist"
+        title="Getting started"
         subtitle="Work from top to bottom. Sensible Nepal defaults are already loaded, and you can come back to any step later."
       />
       {q.error ? (

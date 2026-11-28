@@ -111,6 +111,12 @@ passwords and decrypt stored PAN, bank and ID numbers.
 remove `-pooler` from the host), since the background worker uses session advisory locks that transaction-mode
 poolers do not keep. Query parameters such as `sslmode=require` are passed to the driver.
 
+## Demo hosting (one container)
+
+The root `Dockerfile` builds the web app and the API into one container that migrates at start and listens on
+`$PORT`, for platforms such as Railway. Step-by-step for a free Railway trial with PostgreSQL 18:
+[`deploy/RAILWAY.md`](deploy/RAILWAY.md).
+
 ## Run with Docker Compose
 
 Needs Docker Desktop (or Docker Engine with Compose v2).

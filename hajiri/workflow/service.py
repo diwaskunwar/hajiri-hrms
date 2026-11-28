@@ -487,6 +487,8 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
         # Only the first '_' becomes a space (the TS String.replace with a string pattern).
         _notify_step_approvers({**inst, 'current_step': inst['current_step'] + 1}, 'Approval needed',
                                f"{inst['object_type'].replace('_', ' ', 1)} awaiting your decision (step {inst['current_step'] + 2})")
+    from hajiri.notifications.service import clear_done
+    clear_done(inst['company_id'], instance_id=inst['id'], step=inst['current_step'])   # this step is decided for everyone
     audit(decision, inst['object_type'], actor_id=user.id, row_id=inst['object_id'],
           after={'instanceId': inst['id'], 'step': inst['current_step'], 'reason': reason, 'signature': signature,
                  **({'override': True} if override else {})})
@@ -513,13 +515,19 @@ def conclude_by_rule(object_type: str, object_id: str, *, note: str) -> dict | N
     _append_routing(inst['id'], [{'step': inst['current_step'], 'at': _iso_ms(datetime.now(timezone.utc)), 'notes': [note]}])
     audit('approve', object_type, actor_id=None, row_id=str(object_id),
           after={'instanceId': inst['id'], 'step': inst['current_step'], 'byRule': note})
+    from hajiri.notifications.service import clear_done
+    clear_done(inst['company_id'], instance_id=inst['id'])
     return inst
 
 
 def cancel_workflow(object_type: str, object_id: str) -> None:
-    """The requester withdrew (or HR cancelled) the request: a pending approval ends as 'cancelled'."""
-    (instances().filter(object_type=object_type, object_id=as_uuid(object_id), state=State.PENDING)
-     .update(state=State.CANCELLED, completed_at=Now()))
+    """The requester withdrew (or HR cancelled) the request: a pending approval ends as 'cancelled', and nobody is
+    still asked to decide it."""
+    from hajiri.notifications.service import clear_done
+    pending = instances().filter(object_type=object_type, object_id=as_uuid(object_id), state=State.PENDING)
+    for iid, cid in pending.values_list('id', 'company_id'):
+        clear_done(str(cid), instance_id=str(iid))
+    pending.update(state=State.CANCELLED, completed_at=Now())
 
 
 def pending_older_than(hours: float) -> list[dict]:

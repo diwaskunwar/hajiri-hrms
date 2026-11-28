@@ -488,3 +488,13 @@ def daily_digest(company_id: str, local_date: str) -> dict:
 def payload_of(row: dict) -> dict[str, Any]:
     p = row.get('payload')
     return p if isinstance(p, dict) else {}
+
+
+def clear_done(company_id: str, *, instance_id: str, step: int | None = None) -> int:
+    """A request was decided (or withdrawn): everyone's "please decide" notices for it, for that step or for every
+    step, are marked read, so inboxes and badges only show what still needs someone."""
+    qs = (NotificationOutbox.objects.for_company(company_id)
+          .filter(read_at__isnull=True, template__endswith='.pending', payload__instanceId=str(instance_id)))
+    if step is not None:
+        qs = qs.filter(payload__step=step)
+    return qs.update(read_at=Now())

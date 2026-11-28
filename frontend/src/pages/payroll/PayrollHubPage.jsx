@@ -96,7 +96,7 @@ export default function PayrollHubPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Pay runs"
+        title="Run payroll"
         subtitle="Each run moves through pre-flight, inputs, review, HR approval and lock, then gives you the salary sheet. Locked runs never change; corrections go in a supplementary run."
         actions={
           <>

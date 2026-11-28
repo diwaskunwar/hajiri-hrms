@@ -74,7 +74,7 @@ export default function SecurityPage() {
 
   return (
     <Stack gap="lg">
-      <PageHeader title="Sign-in security" subtitle="A second step after your password, and every place your account is signed in." />
+      <PageHeader title="Password & 2-step" subtitle="A second step after your password, and every place your account is signed in." />
 
       <Paper withBorder p="lg">
         <SectionTitle

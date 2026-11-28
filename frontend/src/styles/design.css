@@ -568,3 +568,31 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   .hj-login-side { display: block; }
   .hj-login-form { margin-top: clamp(48px, 12vh, 120px) !important; min-height: calc(100dvh - clamp(48px, 12vh, 120px)) !important; }
 }
+
+/* Phone tab bar: the five things people open most, one tap each. Sidebar colours, current tab in the highlight. */
+.hj-tabbar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+  background: var(--hj-side-bg) !important;
+  border-color: var(--hj-side-line) !important;
+}
+.hj-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 12px;
+  color: var(--hj-side-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: color 140ms var(--hj-ease), background-color 140ms var(--hj-ease);
+}
+.hj-tab[data-active] { color: var(--hj-side-fg); background: var(--hj-side-hover); }
+.hj-tab[data-active] svg { color: var(--hj-side-active-bg); }
+html[data-hj-theme='indigo'] .hj-tab[data-active] svg,
+html[data-hj-theme='contrast'] .hj-tab[data-active] svg { color: var(--hj-side-fg); }
+.hj-tab:active { transform: scale(0.96); }

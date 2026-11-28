@@ -29,6 +29,8 @@ def link_for(template: str, payload: dict | None, roles: Iterable[str] = ()) -> 
 
     if t in ('workflow.sla', 'workflow.escalation') or state in ('applied', 'escalated'):
         return '/approvals'
+    if head == 'clock':
+        return '/'
     if head == 'tasks':
         return f"/tasks?open={p['taskId']}" if p.get('taskId') else '/tasks'
     if head == 'leave':

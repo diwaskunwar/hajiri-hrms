@@ -17,6 +17,8 @@ import { IconCheck, IconChecks, IconCircleCheck, IconX } from '@tabler/icons-rea
 import { Fragment, useState } from 'react';
 import { workflow as wfApi } from '../../api';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { StuckApprovals } from '../../components/StuckApprovals';
+import { useAuth } from '../../auth/AuthProvider';
 import { EmptyState } from '../../components/EmptyState';
 import { DelegateApprovals } from '../../components/DelegateApprovals';
 import { PageHeader } from '../../components/PageHeader';
@@ -367,6 +369,7 @@ function Summary({ item }) {
 }
 
 export default function ApprovalsPage() {
+  const { hasRole } = useAuth();
   const q = useQuery(() => wfApi.inbox(), []);
   const [reject, setReject] = useState(null);
   const [reason, setReason] = useState('');
@@ -444,6 +447,8 @@ export default function ApprovalsPage() {
           </>
         }
       />
+
+      {hasRole('hr') ? <StuckApprovals /> : null}
 
       {kinds.length > 1 ? (
         <SegmentedControl

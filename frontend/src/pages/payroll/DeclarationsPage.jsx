@@ -98,7 +98,7 @@ export default function DeclarationsPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Tax declarations"
+        title="Tax savings proof"
         subtitle="Insurance premiums and retirement contributions you declare reduce taxable income, within the legal limits. Keep the receipts; HR verifies them."
         actions={
           <>

@@ -42,7 +42,7 @@ def test_dashboard_cards_activity_and_schedules(live_server, new_page, iw):  # n
         page.wait_for_load_state('networkidle')
         assert 'Something went wrong' not in page.inner_text('body'), path
     page.goto(f'{base}/reports/activity')
-    page.get_by_text('Activity log', exact=True).first.wait_for()
+    page.get_by_text('Who changed what', exact=True).first.wait_for()
     page.screenshot(path=str(shots / 'insights-activity.png'), full_page=True)
 
     emp = new_page()

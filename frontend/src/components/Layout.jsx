@@ -5,10 +5,8 @@ import {
   Badge,
   Box,
   Burger,
-  Center,
   Group,
   Indicator,
-  Loader,
   Menu,
   NavLink,
   ScrollArea,
@@ -74,6 +72,8 @@ import {
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { LanguageSwitch } from './LanguageSwitch';
 import { NavCustomizer } from './NavCustomizer';
+import { PageSkeleton } from './Skeletons';
+import { warmCommonPages } from '../lib/prefetch';
 import { usePreferences } from '../lib/preferences';
 import { IconChevronDown } from '@tabler/icons-react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -159,7 +159,7 @@ const JUMPS = [
   },
   {
     to: '/group/policies',
-    label: 'Copy policies between companies',
+    label: 'Group rules',
     group: 'Group',
     needs: 'admin',
     icon: IconCopy,
@@ -167,15 +167,15 @@ const JUMPS = [
   },
   { to: '/reports/builder', label: 'Build a report', group: 'Reports', roles: ['hr'], icon: IconReportAnalytics },
   { to: '/settings/features', label: 'Features (switch modules on or off)', group: 'Settings', roles: ['hr'], icon: IconSettings },
-  { to: '/relations/disciplinary', label: 'Disciplinary cases', group: 'Employee relations', roles: ['hr'], icon: IconScale },
+  { to: '/relations/disciplinary', label: 'Disciplinary cases', group: 'Conduct', roles: ['hr'], icon: IconScale },
   {
     to: '/relations/milestones',
     label: 'Milestones (retirements, contract ends)',
-    group: 'Employee relations',
+    group: 'Conduct',
     roles: ['hr'],
     icon: IconCalendarEvent,
   },
-  { to: '/relations/kye', label: 'Know your employee', group: 'Employee relations', roles: ['hr'], icon: IconChecklist },
+  { to: '/relations/kye', label: 'Staff checks', group: 'Conduct', roles: ['hr'], icon: IconChecklist },
   { to: '/me/help/grievances', label: 'Raise a grievance', group: 'Help desk', icon: IconLifebuoy },
   { to: '/attendance/exceptions', label: 'Attendance exceptions', group: 'Attendance', roles: AREA.attendance, icon: IconAlertTriangle },
   { to: '/attendance/overtime', label: 'Overtime review', group: 'Attendance', roles: AREA.attendance, icon: IconClockHour4 },
@@ -186,20 +186,20 @@ const JUMPS = [
     roles: ['manager', ...AREA.attendance],
     icon: IconHome,
   },
-  { to: '/attendance/fix', label: 'Fix a punch', group: 'Attendance', roles: ['manager', ...AREA.attendance], icon: IconClockEdit },
-  { to: '/leave/history', label: 'Request history', group: 'Leave', roles: AREA.attendance, icon: IconListCheck },
+  { to: '/attendance/fix', label: 'Fix clock-in', group: 'Attendance', roles: ['manager', ...AREA.attendance], icon: IconClockEdit },
+  { to: '/leave/history', label: 'Past requests', group: 'Leave', roles: AREA.attendance, icon: IconListCheck },
   { to: '/leave/balances', label: 'Leave balances', group: 'Leave', roles: AREA.attendance, icon: IconAdjustments },
-  { to: '/leave/policies', label: 'Leave policies', group: 'Leave', roles: AREA.attendance, icon: IconAdjustmentsHorizontal },
-  { to: '/payroll/structures', label: 'Salary structures', group: 'Payroll', roles: AREA.payroll, icon: IconCoin },
-  { to: '/payroll/assignments', label: 'Employee salaries', group: 'Payroll', roles: AREA.payroll, icon: IconFileInvoice },
-  { to: '/payroll/declarations', label: 'Tax declarations', group: 'Payroll', roles: AREA.payroll, icon: IconFileCertificate },
+  { to: '/leave/policies', label: 'Leave rules', group: 'Leave', roles: AREA.attendance, icon: IconAdjustmentsHorizontal },
+  { to: '/payroll/structures', label: 'Salary templates', group: 'Payroll', roles: AREA.payroll, icon: IconCoin },
+  { to: '/payroll/assignments', label: 'Salaries', group: 'Payroll', roles: AREA.payroll, icon: IconFileInvoice },
+  { to: '/payroll/declarations', label: 'Tax savings proof', group: 'Payroll', roles: AREA.payroll, icon: IconFileCertificate },
   { to: '/payroll/loans', label: 'Loans & advances', group: 'Payroll', roles: AREA.payroll, icon: IconBuildingBank },
-  { to: '/payroll/reports', label: 'Payroll reports', group: 'Payroll', roles: AREA.payroll, icon: IconReportAnalytics },
-  { to: '/payroll/optimum-cit', label: 'Optimum CIT', group: 'Payroll', roles: AREA.payroll, icon: IconCoin },
-  { to: '/payroll/held-pay', label: 'Held pay', group: 'Payroll', roles: AREA.payroll, icon: IconCash },
-  { to: '/payroll/opening-balances', label: 'Opening balances', group: 'Payroll', roles: AREA.payroll, icon: IconFileInvoice },
+  { to: '/payroll/reports', label: 'Pay reports', group: 'Payroll', roles: AREA.payroll, icon: IconReportAnalytics },
+  { to: '/payroll/optimum-cit', label: 'Best CIT amount', group: 'Payroll', roles: AREA.payroll, icon: IconCoin },
+  { to: '/payroll/held-pay', label: 'Paused pay', group: 'Payroll', roles: AREA.payroll, icon: IconCash },
+  { to: '/payroll/opening-balances', label: 'Starting balances', group: 'Payroll', roles: AREA.payroll, icon: IconFileInvoice },
   { to: '/payroll/rules', label: 'Tax & SSF rules', group: 'Payroll', roles: AREA.payroll, icon: IconGavel },
-  { to: '/employees/structure', label: 'Org structure', group: 'Employees', roles: ['hr'], icon: IconBriefcase },
+  { to: '/employees/structure', label: 'Departments', group: 'Employees', roles: ['hr'], icon: IconBriefcase },
   { to: '/employees/onboarding', label: 'Onboarding', group: 'Employees', roles: ['hr'], icon: IconUserPlus, features: ['lifecycle'] },
   { to: '/employees/exits', label: 'Exits', group: 'Employees', roles: ['hr'], icon: IconLogout, features: ['lifecycle'] },
   {
@@ -254,15 +254,15 @@ const JUMPS = [
   { to: '/settings/holidays', label: 'Holidays', group: 'Settings', roles: ['hr'], icon: IconCalendarEvent },
   { to: '/settings/devices', label: 'Devices', group: 'Settings', roles: ['hr'], icon: IconFingerprint },
   { to: '/settings/users', label: 'Users & roles', group: 'Settings', roles: ['hr'], icon: IconUserShield },
-  { to: '/settings/approvals', label: 'Approval flows', group: 'Settings', roles: ['hr'], icon: IconListCheck },
-  { to: '/settings/setup', label: 'Setup checklist', group: 'Settings', roles: ['hr'], icon: IconChecklist },
+  { to: '/settings/approvals', label: 'Who approves', group: 'Settings', roles: ['hr'], icon: IconListCheck },
+  { to: '/settings/setup', label: 'Getting started', group: 'Settings', roles: ['hr'], icon: IconChecklist },
 ];
 
 const ACCOUNT = [
   { to: '/me/notifications', label: 'Notifications', icon: IconBell },
   { to: '/me/profile', label: 'Profile & privacy', icon: IconUserCircle },
   { to: '/me/profile/documents', label: 'My documents', icon: IconFileCertificate, features: ['documents'] },
-  { to: '/me/profile/security', label: 'Sign-in security', icon: IconUserShield },
+  { to: '/me/profile/security', label: 'Password & 2-step', icon: IconUserShield },
 ];
 
 function isActive(path, to) {
@@ -291,43 +291,51 @@ export function Layout() {
     // The main area is the scroller (the window never scrolls): a new page starts at its top.
     document.querySelector('.hj-main')?.scrollTo({ top: 0 });
   }, [loc.pathname, close]);
+  useEffect(() => warmCommonPages(), []);
   useEffect(() => {
     const open = () => setCustomising(true);   // "Arrange my menu" on My preferences
     window.addEventListener('hj:arrange-menu', open);
     return () => window.removeEventListener('hj:arrange-menu', open);
   }, []);
+  // The sidebar counts (unread, waiting approvals, documents to sign): loaded once, then every minute, when the tab
+  // comes back into view, and a moment after anything is changed (the API client announces writes). Not on every
+  // page change, which used to cost three requests per click.
   useEffect(() => {
     let alive = true;
-    const load = async () => {
-      try {
-        const r = await notifApi.list({ limit: 1 });
-        if (alive) setUnread(r.unread);
-      } catch {
-        /* ignore */
-      }
-    };
-    void load();
-    const id = setInterval(load, 60_000);
-    // Anyone can be an approver through a flow (a named person or a group member), so the count is always loaded.
-    workflowApi
-      .inbox()
-      .then((r) => {
-        if (alive) setPendingApprovals(r.items.length);
-      })
-      .catch(() => undefined);
-    if (user?.employeeId) {
-      esignApi
-        .mine()
-        .then((r) => {
-          if (alive) setToSign(r.requests.filter((x) => x.me?.myTurn).length);
-        })
+    let timer;
+    const load = () => {
+      if (document.hidden) return;
+      notifApi
+        .list({ limit: 1 })
+        .then((r) => alive && setUnread(r.unread))
         .catch(() => undefined);
-    }
+      // Anyone can be an approver through a flow (a named person or a group member), so the count is always loaded.
+      workflowApi
+        .inbox()
+        .then((r) => alive && setPendingApprovals(r.items.length))
+        .catch(() => undefined);
+      if (user?.employeeId)
+        esignApi
+          .mine()
+          .then((r) => alive && setToSign(r.requests.filter((x) => x.me?.myTurn).length))
+          .catch(() => undefined);
+    };
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(load, 800);
+    };
+    load();
+    const id = setInterval(load, 60_000);
+    document.addEventListener('visibilitychange', load);
+    window.addEventListener('hj:data-changed', soon);
     return () => {
       alive = false;
       clearInterval(id);
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', load);
+      window.removeEventListener('hj:data-changed', soon);
     };
-  }, [loc.pathname, user?.employeeId]);
+  }, [user?.employeeId]);
 
   const { on } = useFeatures();
   const featureOn = (f) => !f || f.some((k) => on(k));
@@ -509,6 +517,7 @@ export function Layout() {
   return (
     <AppShell
       header={{ height: 52, collapsed: !mobile }}
+      footer={{ height: 64, collapsed: !mobile }}
       navbar={{ width: 252, breakpoint: 'sm', collapsed: { mobile: !opened } }}
       padding={0}
     >
@@ -644,13 +653,49 @@ export function Layout() {
       </AppShell.Navbar>
 
       <NavCustomizer opened={customising} onClose={() => setCustomising(false)} groups={fullGroups} />
+      {mobile ? (
+        <AppShell.Footer className="hj-tabbar" withBorder>
+          {(user?.employeeId
+            ? [
+                { to: '/', label: 'Home', icon: IconHome },
+                { to: '/me/attendance', label: 'Attendance', icon: IconClockHour4 },
+                { to: '/me/leave', label: 'Leave', icon: IconBeach },
+                { to: '/me/payslips', label: 'Payslips', icon: IconReceipt2 },
+                { to: '/me/profile', label: 'Me', icon: IconUserCircle },
+              ]
+            : [
+                { to: '/dashboard', label: 'Dashboard', icon: IconLayoutDashboard },
+                { to: '/approvals', label: 'Approvals', icon: IconListCheck, count: pendingApprovals },
+                { to: '/employees', label: 'Employees', icon: IconUsers },
+                { to: '#search', label: 'Search', icon: IconSearch },
+                { to: '/me/profile', label: 'Me', icon: IconUserCircle },
+              ]
+          ).map((t) => {
+            const Ico = t.icon;
+            const here = t.to === '/' ? loc.pathname === '/' : t.to !== '#search' && isActive(loc.pathname, t.to);
+            return t.to === '#search' ? (
+              <UnstyledButton key={t.to} className="hj-tab" onClick={() => spotlight.open()}>
+                <Ico size={22} stroke={1.7} />
+                <span>{t.label}</span>
+              </UnstyledButton>
+            ) : (
+              <UnstyledButton key={t.to} component={Link} to={t.to} className="hj-tab" data-active={here || undefined} aria-current={here ? 'page' : undefined}>
+                <Indicator disabled={!t.count} size={8} offset={2} color="red">
+                  <Ico size={22} stroke={here ? 2 : 1.7} />
+                </Indicator>
+                <span>{t.label}</span>
+              </UnstyledButton>
+            );
+          })}
+        </AppShell.Footer>
+      ) : null}
       <AppShell.Main className="hj-main">
         <OfflineBanner />
         <Suspense
           fallback={
-            <Center h="60vh">
-              <Loader size="sm" />
-            </Center>
+            <div className="hj-page">
+              <PageSkeleton />
+            </div>
           }
         >
           <div className="hj-page">

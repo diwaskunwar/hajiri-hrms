@@ -39,7 +39,7 @@ export default function HeldPayPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Held pay"
+        title="Paused pay"
         subtitle="Net pay held back in a run is paid later: with the next pay run as a separate line (not taxed again), or recorded as paid outside payroll. Hold someone's pay from the pay run's review step."
         actions={
           <SegmentedControl

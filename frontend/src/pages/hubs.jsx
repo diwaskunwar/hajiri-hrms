@@ -129,11 +129,11 @@ export function GroupHub() {
       tabs={[
         { path: '/group', label: 'Overview', element: <GroupOverviewPage />, show: access.view },
         { path: '/group/people', label: 'People', element: <GroupPeoplePage />, show: access.view },
-        { path: '/group/reports', label: 'Reports', element: <GroupReportsPage />, show: access.view },
+        { path: '/group/reports', label: 'Group reports', element: <GroupReportsPage />, show: access.view },
         { path: '/group/companies', label: 'Companies', element: <GroupCompaniesPage />, show: access.admin || access.startGroup },
         { path: '/group/access', label: 'Access', element: <GroupAccessPage />, show: access.admin },
         { path: '/group/transfers', label: 'Transfers', element: <GroupTransfersPage />, show: access.transfer },
-        { path: '/group/policies', label: 'Policies', element: <GroupPoliciesPage />, show: access.admin },
+        { path: '/group/policies', label: 'Group rules', element: <GroupPoliciesPage />, show: access.admin },
       ]}
     />
   );
@@ -144,10 +144,10 @@ export function ReportsHub() {
     <Hub
       title="Reports"
       tabs={[
-        { path: '/reports', label: 'Catalogue', element: <ReportsPage /> },
+        { path: '/reports', label: 'All reports', element: <ReportsPage /> },
         { path: '/reports/builder', label: 'Build a report', element: <ReportBuilderPage /> },
-        { path: '/reports/scheduled', label: 'Scheduled', element: <ScheduledReportsPage /> },
-        { path: '/reports/activity', label: 'Activity log', element: <ActivityLogPage /> },
+        { path: '/reports/scheduled', label: 'Auto-send', element: <ScheduledReportsPage /> },
+        { path: '/reports/activity', label: 'Who changed what', element: <ActivityLogPage /> },
       ]}
     />
   );
@@ -160,7 +160,7 @@ export function AttendanceHub() {
       tabs={[
         { path: '/attendance', label: 'Today', element: <TeamTodayPage /> },
         { path: '/attendance/from-home', label: 'Work from home', element: <RemoteCheckinsPage /> },
-        { path: '/attendance/exceptions', label: 'Exceptions', element: <ExceptionsPage />, roles: AREA.attendance },
+        { path: '/attendance/exceptions', label: 'Needs checking', element: <ExceptionsPage />, roles: AREA.attendance },
         { path: '/attendance/overtime', label: 'Overtime', element: <OtSlipsPage />, roles: AREA.attendance },
         { path: '/attendance/timesheets', label: 'Timesheets', element: <TimesheetsReviewPage />, feature: 'time' },
         { path: '/attendance/rosters', label: 'Rosters', element: <RostersPage /> },
@@ -168,8 +168,8 @@ export function AttendanceHub() {
         { path: '/attendance/projects', label: 'Projects', element: <ProjectsPage />, roles: AREA.attendance, feature: 'time' },
         { path: '/attendance/issues', label: 'Issues', element: <AttendanceIssuesPage /> },
         { path: '/attendance/penalties', label: 'Late penalties', element: <LatePenaltiesPage />, roles: AREA.attendance },
-        { path: '/attendance/upload', label: 'Upload', element: <AttendanceUploadPage />, roles: AREA.attendance },
-        { path: '/attendance/fix', label: 'Fix a punch', element: <FixPunchPage /> },
+        { path: '/attendance/upload', label: 'Import', element: <AttendanceUploadPage />, roles: AREA.attendance },
+        { path: '/attendance/fix', label: 'Fix clock-in', element: <FixPunchPage /> },
       ]}
     />
   );
@@ -182,8 +182,8 @@ export function LeaveHub() {
       tabs={[
         { path: '/leave', label: 'Calendar', element: <TeamCalendarPage /> },
         { path: '/leave/balances', label: 'Balances', element: <LeaveAdjustPage />, roles: AREA.attendance },
-        { path: '/leave/policies', label: 'Policies', element: <LeaveTypesPage />, roles: AREA.attendance },
-        { path: '/leave/history', label: 'Request history', element: <RequestsPage />, roles: AREA.attendance },
+        { path: '/leave/policies', label: 'Leave rules', element: <LeaveTypesPage />, roles: AREA.attendance },
+        { path: '/leave/history', label: 'Past requests', element: <RequestsPage />, roles: AREA.attendance },
       ]}
     />
   );
@@ -194,15 +194,15 @@ export function PayrollHub() {
     <Hub
       title="Payroll"
       tabs={[
-        { path: '/payroll', label: 'Pay runs', element: <PayrollHubPage /> },
-        { path: '/payroll/structures', label: 'Salary structures', element: <StructuresPage /> },
-        { path: '/payroll/assignments', label: 'Employee salaries', element: <AssignmentsPage /> },
-        { path: '/payroll/declarations', label: 'Tax declarations', element: <DeclarationsPage /> },
+        { path: '/payroll', label: 'Run payroll', element: <PayrollHubPage /> },
+        { path: '/payroll/structures', label: 'Salary templates', element: <StructuresPage /> },
+        { path: '/payroll/assignments', label: 'Salaries', element: <AssignmentsPage /> },
+        { path: '/payroll/declarations', label: 'Tax savings proof', element: <DeclarationsPage /> },
         { path: '/payroll/loans', label: 'Loans & advances', element: <LoansPage /> },
-        { path: '/payroll/reports', label: 'Reports', element: <PayrollReportsPage /> },
-        { path: '/payroll/optimum-cit', label: 'Optimum CIT', element: <OptimumCitPage /> },
-        { path: '/payroll/held-pay', label: 'Held pay', element: <HeldPayPage /> },
-        { path: '/payroll/opening-balances', label: 'Opening balances', element: <OpeningBalancesPage /> },
+        { path: '/payroll/reports', label: 'Pay reports', element: <PayrollReportsPage /> },
+        { path: '/payroll/optimum-cit', label: 'Best CIT amount', element: <OptimumCitPage /> },
+        { path: '/payroll/held-pay', label: 'Paused pay', element: <HeldPayPage /> },
+        { path: '/payroll/opening-balances', label: 'Starting balances', element: <OpeningBalancesPage /> },
         { path: '/payroll/rules', label: 'Tax & SSF rules', element: <RulesPage /> },
       ]}
     />
@@ -221,10 +221,10 @@ export function SettingsHub() {
         { path: '/settings/devices', label: 'Devices', element: <DevicesPage /> },
         { path: '/settings/locations', label: 'Locations', element: <LocationsPage /> },
         { path: '/settings/users', label: 'Users & roles', element: <UsersPage /> },
-        { path: '/settings/approvals', label: 'Approval flows', element: <ApprovalFlowsPage /> },
-        { path: '/settings/features', label: 'Features', element: <FeaturesPage /> },
+        { path: '/settings/approvals', label: 'Who approves', element: <ApprovalFlowsPage /> },
+        { path: '/settings/features', label: 'Modules', element: <FeaturesPage /> },
         { path: '/settings/language', label: 'Language & wording', element: <LanguagePage /> },
-        { path: '/settings/setup', label: 'Setup checklist', element: <SetupPage /> },
+        { path: '/settings/setup', label: 'Getting started', element: <SetupPage /> },
       ]}
     />
   );
@@ -252,8 +252,8 @@ export function ProfileHub() {
           feature: 'documents',
         },
         { path: '/me/profile/signature', label: 'My signature', element: <MySignaturePage />, show: !!user?.employeeId },
-        { path: '/me/profile/job', label: 'My job description', element: <MyJobPage />, show: !!user?.employeeId },
-        { path: '/me/profile/security', label: 'Sign-in security', element: <SecurityPage /> },
+        { path: '/me/profile/job', label: 'My job', element: <MyJobPage />, show: !!user?.employeeId },
+        { path: '/me/profile/security', label: 'Password & 2-step', element: <SecurityPage /> },
         { path: '/me/profile/conduct', label: 'Conduct', element: <MyConductPage />, show: !!user?.employeeId },
         { path: '/me/profile/privacy', label: 'Privacy & my data', element: <MyDataPage />, show: !!user?.employeeId },
       ]}
@@ -267,9 +267,9 @@ export function MyAttendanceHub() {
       title="My attendance"
       tabs={[
         { path: '/me/attendance', label: 'Attendance', element: <MyAttendancePage /> },
-        { path: '/me/attendance/roster', label: 'My roster', element: <MyRosterPage /> },
-        { path: '/me/attendance/visits', label: 'Visits & breaks', element: <MyFieldVisitsPage />, feature: 'field' },
-        { path: '/me/attendance/devices', label: 'Clock-in devices', element: <MyDevicesPage /> },
+        { path: '/me/attendance/roster', label: 'My shifts', element: <MyRosterPage /> },
+        { path: '/me/attendance/visits', label: 'Field visits', element: <MyFieldVisitsPage />, feature: 'field' },
+        { path: '/me/attendance/devices', label: 'My phones', element: <MyDevicesPage /> },
       ]}
     />
   );
@@ -306,7 +306,7 @@ export function GrowthHub() {
       tabs={[
         { path: '/me/growth', label: 'Goals', element: <MyGoalsPage />, feature: 'performance' },
         { path: '/me/growth/reviews', label: 'Reviews', element: <MyReviewsPage />, feature: 'performance' },
-        { path: '/me/growth/one-on-ones', label: '1-on-1s', element: <OneOnOnesPage />, feature: 'performance' },
+        { path: '/me/growth/one-on-ones', label: 'Check-ins', element: <OneOnOnesPage />, feature: 'performance' },
         { path: '/me/growth/feedback', label: 'Feedback', element: <FeedbackPage />, feature: 'performance' },
         { path: '/me/growth/learning', label: 'Learning', element: <MyLearningPage />, feature: 'learning' },
       ]}
@@ -333,7 +333,7 @@ export function PeopleHub() {
 export function EngageHub() {
   return (
     <Hub
-      title="Engage"
+      title="News"
       tabs={[
         { path: '/engage', label: 'Feed', element: <EngageFeedPage /> },
         { path: '/engage/surveys', label: 'Surveys & polls', element: <SurveysPage />, feature: 'surveys' },
@@ -359,13 +359,13 @@ export function EmployeesHub() {
     <Hub
       title="Employees"
       tabs={[
-        { path: '/employees', label: 'Directory', element: <EmployeesPage /> },
-        { path: '/employees/structure', label: 'Org structure', element: <OrgStructurePage /> },
+        { path: '/employees', label: 'All employees', element: <EmployeesPage /> },
+        { path: '/employees/structure', label: 'Departments', element: <OrgStructurePage /> },
         { path: '/employees/onboarding', label: 'Onboarding', element: <OnboardingPage />, feature: 'lifecycle' },
         { path: '/employees/exits', label: 'Exits', element: <ExitsPage />, feature: 'lifecycle' },
         { path: '/employees/documents', label: 'Documents & letters', element: <DocumentsAdminPage />, feature: 'documents' },
         { path: '/employees/signatures', label: 'Signatures', element: <SigningAdminPage />, feature: 'documents', roles: ['hr'] },
-        { path: '/employees/requests', label: 'Change requests', element: <ChangeRequestsPage /> },
+        { path: '/employees/requests', label: 'Profile changes', element: <ChangeRequestsPage /> },
       ]}
     />
   );
@@ -378,7 +378,7 @@ export function ExpensesHub() {
       tabs={[
         { path: '/expenses', label: 'Claims', element: <ClaimsReviewPage />, feature: 'expenses' },
         { path: '/expenses/travel', label: 'Travel', element: <TravelReviewPage />, feature: 'expenses' },
-        { path: '/expenses/policies', label: 'Policies', element: <ExpensePoliciesPage />, roles: ['hr'], feature: 'expenses' },
+        { path: '/expenses/policies', label: 'Expense rules', element: <ExpensePoliciesPage />, roles: ['hr'], feature: 'expenses' },
       ]}
     />
   );
@@ -391,8 +391,8 @@ export function PerformanceHub() {
       title="Performance"
       tabs={[
         { path: '/performance', label: 'Goals', element: <TeamGoalsPage />, feature: 'performance' },
-        { path: '/performance/reviews', label: 'Review cycles', element: <ReviewCyclesPage />, feature: 'performance' },
-        { path: '/performance/nine-box', label: '9-box', element: <NineBoxPage />, feature: 'performance', show: hasRole('hr') },
+        { path: '/performance/reviews', label: 'Reviews', element: <ReviewCyclesPage />, feature: 'performance' },
+        { path: '/performance/nine-box', label: 'Talent grid', element: <NineBoxPage />, feature: 'performance', show: hasRole('hr') },
         { path: '/performance/learning', label: 'Learning', element: <LearningAdminPage />, feature: 'learning' },
       ]}
     />
@@ -408,8 +408,8 @@ export function HiringHub() {
         { path: '/hiring', label: 'Jobs', element: <JobsPage />, feature: 'hiring' },
         { path: '/hiring/pipeline', label: 'Candidates', element: <PipelinePage />, feature: 'hiring' },
         { path: '/hiring/interviews', label: 'Interviews', element: <InterviewsPage />, feature: 'hiring' },
-        { path: '/hiring/requisitions', label: 'Requisitions', element: <RequisitionsPage />, feature: 'hiring' },
-        { path: '/hiring/analytics', label: 'Analytics', element: <HiringAnalyticsPage />, feature: 'hiring', show: hasRole(...AREA.hiring) },
+        { path: '/hiring/requisitions', label: 'Job requests', element: <RequisitionsPage />, feature: 'hiring' },
+        { path: '/hiring/analytics', label: 'Hiring numbers', element: <HiringAnalyticsPage />, feature: 'hiring', show: hasRole(...AREA.hiring) },
       ]}
     />
   );
@@ -421,7 +421,7 @@ export function HelpHub() {
       title="Help desk"
       tabs={[
         { path: '/me/help', label: 'Questions', element: <MyTicketsPage /> },
-        { path: '/me/help/grievances', label: 'Grievances', element: <MyGrievancesPage /> },
+        { path: '/me/help/grievances', label: 'Complaints', element: <MyGrievancesPage /> },
       ]}
     />
   );
@@ -430,14 +430,14 @@ export function HelpHub() {
 export function RelationsHub() {
   return (
     <Hub
-      title="Employee relations"
+      title="Conduct"
       tabs={[
-        { path: '/relations', label: 'Grievances', element: <GrievancesAdminPage /> },
-        { path: '/relations/disciplinary', label: 'Disciplinary', element: <DisciplinaryPage /> },
+        { path: '/relations', label: 'Complaints', element: <GrievancesAdminPage /> },
+        { path: '/relations/disciplinary', label: 'Warnings', element: <DisciplinaryPage /> },
         { path: '/relations/milestones', label: 'Milestones', element: <MilestonesPage /> },
-        { path: '/relations/assignments', label: 'Acting & deputation', element: <TempAssignmentsPage /> },
-        { path: '/relations/kye', label: 'Know your employee', element: <KyePage /> },
-        { path: '/relations/devices', label: 'Clock-in devices', element: <RegisteredDevicesPage /> },
+        { path: '/relations/assignments', label: 'Temporary roles', element: <TempAssignmentsPage /> },
+        { path: '/relations/kye', label: 'Staff checks', element: <KyePage /> },
+        { path: '/relations/devices', label: 'Approved phones', element: <RegisteredDevicesPage /> },
       ]}
     />
   );
@@ -446,13 +446,13 @@ export function RelationsHub() {
 export function JobsHub() {
   return (
     <Hub
-      title="Jobs & pay structure"
+      title="Jobs & pay"
       tabs={[
-        { path: '/jobs', label: 'Grades & bands', element: <GradesPage /> },
-        { path: '/jobs/designations', label: 'Designations', element: <DesignationsCataloguePage /> },
+        { path: '/jobs', label: 'Pay grades', element: <GradesPage /> },
+        { path: '/jobs/designations', label: 'Job titles', element: <DesignationsCataloguePage /> },
         { path: '/jobs/descriptions', label: 'Job descriptions', element: <JobDescriptionsPage /> },
-        { path: '/jobs/merit', label: 'Merit & increments', element: <MeritCyclesPage /> },
-        { path: '/jobs/pay-bands', label: 'Pay positioning', element: <PayBandsPage /> },
+        { path: '/jobs/merit', label: 'Pay raises', element: <MeritCyclesPage /> },
+        { path: '/jobs/pay-bands', label: 'Pay vs grade', element: <PayBandsPage /> },
       ]}
     />
   );
@@ -463,8 +463,8 @@ export function FinanceHub() {
     <Hub
       title="Finance"
       tabs={[
-        { path: '/finance', label: 'Statutory & deadlines', element: <StatutoryPage /> },
-        { path: '/finance/journals', label: 'Journals', element: <JournalsPage /> },
+        { path: '/finance', label: 'Tax deposits', element: <StatutoryPage /> },
+        { path: '/finance/journals', label: 'Tally export', element: <JournalsPage /> },
         { path: '/finance/bank-files', label: 'Bank files', element: <BankFilesPage /> },
         { path: '/finance/contractors', label: 'Contractors', element: <ContractorsPage />, feature: 'contractors' },
         { path: '/finance/accounts', label: 'Chart of accounts', element: <AccountsPage /> },

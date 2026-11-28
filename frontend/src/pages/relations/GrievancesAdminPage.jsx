@@ -27,7 +27,7 @@ export default function GrievancesAdminPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Grievances"
+        title="Complaints"
         subtitle="Grievances are heard by a committee you name here, never by the employee's manager. Contents are encrypted and every view is recorded."
       />
       <div>

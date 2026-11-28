@@ -47,12 +47,12 @@ def test_themes_menu_and_work_week(live_server, new_page, pw):  # noqa: F811
     page.get_by_text('Light', exact=True).click()
 
     page.get_by_role('button', name='Arrange my menu').click()
-    page.get_by_role('button', name='Hide Engage', exact=True).click()
+    page.get_by_role('button', name='Hide News', exact=True).click()
     page.get_by_role('button', name='Pin My dashboard', exact=True).click()
     page.keyboard.press('Escape')
     nav = page.locator('nav')
     nav.get_by_text('My shortcuts', exact=True).wait_for()
-    assert nav.get_by_text('Engage', exact=True).count() == 0
+    assert nav.get_by_text('News', exact=True).count() == 0
     page.wait_for_timeout(900)
     saved = UserPreference.objects.get(user_id=pw['hr'].user_id, key='nav').value
     assert saved['hidden'] == ['/engage'] and saved['pinned'] == ['/dashboard']

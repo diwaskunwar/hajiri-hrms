@@ -54,6 +54,8 @@ export function normalizeError(status, data) {
 export async function api(method, path, body, opts = {}) {
   if (method !== 'GET') {
     markQueriesStale();
+    // Lets always-on counts (sidebar badges) refresh after a change, without polling on every page.
+    if (typeof window !== 'undefined') setTimeout(() => window.dispatchEvent(new Event('hj:data-changed')), 0);
     // Signing in or out, or switching company: nothing cached may show the previous account's data.
     if (path.startsWith('/auth/') || path.includes('compan')) clearQueryCache();
   }

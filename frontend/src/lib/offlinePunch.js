@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { regularisation as regApi } from '../api';
+import { punch as punchApi, regularisation as regApi } from '../api';
 import { ApiError } from '../api/client';
 import { fmtTime, todayNpt } from './format';
 
 /**
- * Clock-ins made without a connection. A punch always takes the server's time, so an offline tap cannot become a
- * punch; it is kept on this device and, once back online, sent as a missed-punch correction with the time on the phone.
- * The manager approves it like any other correction.
+ * Clock-ins made without a connection, kept on this device and sent once back online. First as a real clock-in with
+ * the phone's time (marked "Offline" for HR to check; the server accepts it up to 72 hours old). When the server
+ * cannot take it that way (too old, a work-from-home photo needed, ...), it is sent as a missed-punch correction for
+ * the manager to approve, as before.
  */
 const KEY = 'hajiri.offlinePunches';
 const EVENT = 'hajiri:offline-punches';
@@ -43,6 +44,15 @@ export async function flushOfflinePunches(userId) {
   let sent = 0;
   const refused = [];
   for (const p of queuedPunches(userId)) {
+    try {
+      await punchApi.create({ direction: p.direction, clientTime: p.at, idempotencyKey: p.id, source: 'web', offline: true });
+      sent++;
+      save(queuedPunches().filter((x) => x.id !== p.id));
+      continue;
+    } catch (e) {
+      if (isOfflineError(e)) break;
+      // Not accepted as a clock-in: fall through to a correction request below.
+    }
     try {
       await regApi.create({
         localDate: p.localDate,

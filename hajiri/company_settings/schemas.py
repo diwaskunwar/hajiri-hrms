@@ -85,6 +85,10 @@ class NotificationsPolicyIn(serializers.Serializer):
     slaHours = _int(min_value=1, max_value=168, default=24)
     escalationHours = _int(min_value=1, max_value=336, default=48)
     digestTime = HhmmField(default='10:45')
+    # Push reminders to people who have not clocked in N minutes after their shift starts, or not clocked out N
+    # minutes after it ends (0 = off). One of each per person per day.
+    clockInReminderMin = _int(min_value=0, max_value=240, default=15)
+    clockOutReminderMin = _int(min_value=0, max_value=240, default=30)
 
 
 class WorkingTimePolicyIn(serializers.Serializer):

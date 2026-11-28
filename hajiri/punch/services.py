@@ -224,6 +224,9 @@ def _punch_row(p: PunchEvent) -> dict:
     return {'id': str(p.id), 'punched_at': p.punched_at, 'local_date': str(p.local_date), 'direction': p.direction}
 
 
+OFFLINE_MAX_MS = 72 * 3600 * 1000   # how old a clock-in saved offline may be when it is finally sent
+
+
 # ---------------------------------------------------------------- POST /punch
 
 def punch(user: AuthUser, body: dict, *, device_token: str | None = None, ip: str | None = None) -> tuple[int, dict]:
@@ -241,10 +244,20 @@ def punch(user: AuthUser, body: dict, *, device_token: str | None = None, ip: st
     photo = parse_photo(b['selfie']) if b.get('selfie') else None
 
     server_now = to_ms(_now())
-    clock_skew_ms = _parse_instant_ms(b['clientTime']) - server_now
+    client_ms = _parse_instant_ms(b['clientTime'])
+    clock_skew_ms = client_ms - server_now
     flags: list[str] = []
     at = server_now
-    if abs(clock_skew_ms) > CLOCK_TOLERANCE_MS:
+    if b.get('offline'):
+        # Clocked in with no signal, sent when the phone came back online: the phone's time counts, if it is in the
+        # past and at most 72 hours old. Marked "Offline" so HR can check it (the phone's clock could be wrong).
+        age = server_now - client_ms
+        if age < -CLOCK_TOLERANCE_MS or age > OFFLINE_MAX_MS:
+            raise BadRequestError('This offline clock-in is too old or has a wrong time, so it was not saved. Ask for a fix instead.',
+                                  {'code': 'offline_too_old'})
+        at = min(client_ms, server_now)
+        flags.append('Offline')
+    elif abs(clock_skew_ms) > CLOCK_TOLERANCE_MS:
         flags.append('ClockSkew')
 
     company_id = company_id_of(user)

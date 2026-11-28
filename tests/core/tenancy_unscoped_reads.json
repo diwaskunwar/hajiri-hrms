@@ -7,6 +7,7 @@
  "attendance_tools/services.py": 14,
  "careers/services.py": 1,
  "company_settings/management/commands/list_owners.py": 1,
+ "company_settings/management/commands/seed_hulas_group.py": 11,
  "company_settings/management/commands/seed_owner.py": 2,
  "company_settings/seed.py": 2,
  "company_settings/service.py": 2,

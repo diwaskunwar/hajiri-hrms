@@ -1,0 +1,34 @@
+# Render Blueprint: the Hajiri demo as ONE web service (the API also serves the built web app).
+# Built from the root Dockerfile; deploys on every push to the branch. The database is external (Railway
+# PostgreSQL 18), so DATABASE_URL and the three secrets are entered in the dashboard / CLI, never in this file.
+services:
+  - type: web
+    name: hajiri-demo
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    repo: https://github.com/diwaskunwar/hajiri-hrms
+    branch: feature/hris-redesign-2026
+    region: singapore
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DJANGO_SECRET_KEY
+        sync: false
+      - key: PASSWORD_PEPPER
+        sync: false
+      - key: DATA_ENCRYPTION_KEY
+        sync: false
+      - key: ALLOWED_HOSTS
+        value: .onrender.com
+      - key: CSRF_TRUSTED_ORIGINS
+        value: https://*.onrender.com
+      - key: HTTPS_ONLY
+        value: "true"
+      - key: RUN_WORKER
+        value: "true"
+      - key: WEB_THREADS
+        value: "4"

@@ -1,0 +1,47 @@
+# CI: on every push and pull request, the backend tests run against PostgreSQL 18 and the web app is tested and built.
+# Render deploys the branch on push (render.yaml); turn on "Auto-Deploy: After CI checks pass" in Render to deploy
+# only green commits.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hajiri
+          POSTGRES_PASSWORD: hajiri
+          POSTGRES_DB: hajiri
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hajiri" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://hajiri:hajiri@localhost:5432/hajiri
+      RUN_WORKER: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python 3.13 && uv pip install -r requirements-dev.txt
+      # Browser tests (tests/e2e) need the web build and Chromium; they skip themselves without them.
+      - run: .venv/bin/python -m pytest -q -p no:cacheprovider tests --ignore=tests/e2e

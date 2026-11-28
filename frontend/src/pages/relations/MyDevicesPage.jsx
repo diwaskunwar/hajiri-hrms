@@ -33,7 +33,7 @@ export default function MyDevicesPage() {
   const thisRegistered = !!existingDeviceToken() && (q.data?.devices ?? []).length > 0;
   return (
     <Stack gap="lg">
-      <PageHeader title="Clock-in devices" subtitle="Phones and computers you may clock in from. HR approves each one." />
+      <PageHeader title="My phones" subtitle="Phones and computers you may clock in from. HR approves each one." />
       {q.data && !q.data.required ? (
         <Alert variant="light" color="gray">
           Your company does not require registered devices at the moment. You can still register this device in advance.
