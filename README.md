@@ -113,10 +113,10 @@ poolers do not keep. Query parameters such as `sslmode=require` are passed to th
 
 ## Demo hosting (one container)
 
-The root `Dockerfile` builds the web app and the API into one container that migrates at start and listens on
-`$PORT`, for platforms such as Railway. Step-by-step for a free Railway trial with PostgreSQL 18:
-[`deploy/RAILWAY.md`](deploy/RAILWAY.md). The live demo runs on Vercel (web app on the CDN, Django as a Python
-function, database on Railway): [`deploy/VERCEL.md`](deploy/VERCEL.md).
+The root `Dockerfile` builds the web app and the API into one container that applies migrations at start
+(`deploy/start.sh`) and listens on `$PORT`, for platforms such as Railway or Render. `vercel.json` with `api/index.py`
+runs the same app on Vercel (web app on the CDN, Django as a Python function). Hosting details, addresses and logins
+are kept out of the repository.
 
 ## Run with Docker Compose
 

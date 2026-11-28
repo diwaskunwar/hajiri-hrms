@@ -17,35 +17,63 @@ import { insightsApi } from '../api/dashboardCards';
 import { useAuth } from '../auth/AuthProvider';
 import { ColumnChart, Donut, HBars, LineChart } from '../components/charts/Charts';
 import { InboxCard } from '../components/InboxCard';
+import { Overview, RangeSwitch } from '../components/dashboard/Overview';
 import { PageHeader } from '../components/PageHeader';
 import { toast } from '../lib/toast';
 import { useQuery } from '../lib/useQuery';
 
 /** Each person's own dashboard: the cards they chose, each opening the full page behind it. */
+const RANGE_KEY = 'hj-dash-range2';
+// Cards the overview already shows: hidden from "Your cards" while the overview is on screen.
+const IN_OVERVIEW = new Set(['attendance_rate', 'daily_attendance', 'attendance_trend', 'headcount_trend', 'departments',
+  'leave_types', 'team_today', 'headcount', 'approvals', 'on_leave_today', 'late_today', 'overtime']);
+const GROUP_TITLE = { Me: 'Mine', Team: 'My team', HR: 'People & HR', Pay: 'Pay', Business: 'Business' };
+
 export default function MyDashboardPage() {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const [editing, setEditing] = useState(false);
+  const [range, setRange] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(RANGE_KEY)) || { range: 'this_month' };
+    } catch {
+      return { range: 'this_month' };
+    }
+  });
+  const pickRange = (v) => {
+    setRange(v);
+    try {
+      localStorage.setItem(RANGE_KEY, JSON.stringify(v));
+    } catch {
+      /* remembered for this visit only */
+    }
+  };
+  const staff = hasRole('hr', 'executive', 'manager', 'attendance_admin');
   const first = user?.name && !user.name.includes('@') ? user.name.split(' ')[0] : null;
   return (
-    <Stack gap="lg">
+    <Stack gap={32}>
       <PageHeader
         title={first ? `Hello, ${first}` : 'My dashboard'}
-        subtitle="Your numbers at a glance. Click a card to see the details."
+        subtitle={staff ? 'Your people at a glance. Tap any number or chart for the details.' : 'Your numbers at a glance. Click a card to see the details.'}
         actions={
-          <Button variant="default" leftSection={<IconAdjustments size={16} />} onClick={() => setEditing(true)}>
-            Choose cards
-          </Button>
+          staff ? (
+            <RangeSwitch value={range} onChange={pickRange} />
+          ) : (
+            <Button variant="default" leftSection={<IconAdjustments size={16} />} onClick={() => setEditing(true)}>
+              Choose cards
+            </Button>
+          )
         }
       />
+      {staff ? <Overview range={range} /> : null}
       <InboxCard />
-      <DashboardCards editing={editing} onEditing={setEditing} />
+      <DashboardCards editing={editing} onEditing={setEditing} title={staff ? 'Your cards' : undefined} hide={staff ? IN_OVERVIEW : null} />
       <SentToMe />
     </Stack>
   );
 }
 
 /** The person's chosen cards in a grid, with the "choose cards" drawer. Used on My dashboard and the employee Home. */
-export function DashboardCards({ editing, onEditing, title }) {
+export function DashboardCards({ editing, onEditing, title, hide }) {
   const q = useQuery(() => insightsApi.cards(), []);
   const [ownEditing, setOwnEditing] = useState(false);
   const open = editing ?? ownEditing;
@@ -64,20 +92,43 @@ export function DashboardCards({ editing, onEditing, title }) {
       {q.error ? <Alert color="red">{q.error}</Alert> : null}
       {d ? (
         d.chosen.length ? (
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} style={{ gridAutoFlow: 'row dense' }}>
-            {d.chosen.map((k, i) => {
-              const meta = d.available.find((a) => a.key === k);
+          (() => {
+            const shownKeys = d.chosen.filter((k) => !hide || !hide.has(k));
+            const groups = [];
+            for (const k of shownKeys) {
+              const g = d.available.find((a) => a.key === k)?.group ?? 'Other';
+              let row = groups.find((x) => x.g === g);
+              if (!row) groups.push((row = { g, keys: [] }));
+              row.keys.push(k);
+            }
+            if (!groups.length)
               return (
-                <Box
-                  key={k}
-                  style={{ ...(meta?.wide ? { gridColumn: 'span 2' } : {}), animationDelay: `${Math.min(i, 10) * 35}ms` }}
-                  className={`hj-card-in${meta?.wide ? ' hj-wide-card' : ''}`}
-                >
-                  <CardTile meta={meta} data={d.cards[k]} tone={(i % 5) + 1} />
-                </Box>
+                <Text size="sm" c="dimmed">
+                  Everything you chose is in the overview above. Press “Choose cards” to add more.
+                </Text>
               );
-            })}
-          </SimpleGrid>
+            let n = 0;
+            return groups.map(({ g, keys }) => (
+              <div key={g} className="hj-card-group">
+                {hide ? <div className="hj-card-group-title">{GROUP_TITLE[g] ?? g}</div> : null}
+                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} style={{ gridAutoFlow: 'row dense' }}>
+                  {keys.map((k) => {
+                    const meta = d.available.find((a) => a.key === k);
+                    const i = n++;
+                    return (
+                      <Box
+                        key={k}
+                        style={{ ...(meta?.wide ? { gridColumn: 'span 2' } : {}), animationDelay: `${Math.min(i, 10) * 35}ms` }}
+                        className={`hj-card-in${meta?.wide ? ' hj-wide-card' : ''}`}
+                      >
+                        <CardTile meta={meta} data={d.cards[k]} tone={(i % 5) + 1} />
+                      </Box>
+                    );
+                  })}
+                </SimpleGrid>
+              </div>
+            ));
+          })()
         ) : (
           <Paper withBorder radius="md" p="xl" ta="center">
             <Text c="dimmed">No cards chosen. Press “Choose cards” to add some.</Text>

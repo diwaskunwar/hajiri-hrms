@@ -46,3 +46,6 @@ graphify-out/
 .vercel/
 .vercel
 .env*
+
+# Deploy notes with hosts, logins and live addresses stay local
+deploy/*.md

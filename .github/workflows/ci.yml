@@ -1,47 +1,228 @@
-# CI: on every push and pull request, the backend tests run against PostgreSQL 18 and the web app is tested and built.
-# Render deploys the branch on push (render.yaml); turn on "Auto-Deploy: After CI checks pass" in Render to deploy
-# only green commits.
+# Hajiri CI. Every push, every pull request, and on demand.
+#
+#   lint ──┐
+#   migrations ──┤
+#   backend (core | engines | modules, in parallel) ──┤── all green = mergeable
+#   browser (Playwright on the built web app) ──┤
+#   frontend (unit tests, build, bundle size) ──┤
+#   docker (the one-container deploy image builds) ──┤
+#   security (secret scan; dependency audits, reported) ──┘
+#
+# A newer push to the same branch cancels the older run. Test reports are kept for 14 days; browser screenshots are
+# kept when a browser test fails.
 name: CI
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "22"
+  RUN_WORKER: "false"
+  DJANGO_SETTINGS_MODULE: config.settings
 
 jobs:
-  frontend:
+  lint:
+    name: Lint (Python bugs, frontend syntax)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # Real bugs only: syntax errors, undefined names, invalid comparisons. Style is not enforced here.
+      - name: Ruff (errors only)
+        run: uvx ruff@0.14.0 check --select E9,F63,F7,F82 --output-format github hajiri engines config tests manage.py
+      - name: Python files compile
+        run: python3 -m compileall -q hajiri engines config
+
+  migrations:
+    name: Migrations on an empty PostgreSQL 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_USER: hajiri, POSTGRES_PASSWORD: hajiri, POSTGRES_DB: hajiri }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U hajiri" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://hajiri:hajiri@localhost:5432/hajiri
+    steps:
+      - uses: actions/checkout@v4
+      # Throwaway keys made for this run only (never stored anywhere).
+      - name: Generate run-only keys
+        run: |
+          python3 - >> "$GITHUB_ENV" <<'PY'
+          import base64, secrets
+          print(f"DJANGO_SECRET_KEY={secrets.token_urlsafe(48)}")
+          print(f"PASSWORD_PEPPER={secrets.token_urlsafe(32)}")
+          print(f"DATA_ENCRYPTION_KEY={base64.b64encode(secrets.token_bytes(32)).decode()}")
+          PY
+      - uses: astral-sh/setup-uv@v6
+        with: { enable-cache: true, cache-dependency-glob: "requirements*.txt" }
+      - run: uv venv --python ${{ env.PYTHON_VERSION }} && uv pip install -r requirements.txt
+      - name: Apply every migration from scratch
+        run: .venv/bin/python manage.py migrate --noinput
+      - name: Models and migrations agree (no missing migration)
+        run: .venv/bin/python manage.py makemigrations --check --dry-run
+      - name: Calendar and company setup commands run
+        run: |
+          .venv/bin/python manage.py seed_bs_calendar
+          .venv/bin/python manage.py create_company --code CI --name "CI Company"
+      - name: Production settings check (errors fail, warnings reported)
+        env: { HTTPS_ONLY: "true", ALLOWED_HOSTS: ci.example.test }
+        run: .venv/bin/python manage.py check --deploy --fail-level ERROR
+
+  backend:
+    name: Backend tests (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Platform guarantees: tenancy, multi-company isolation, sign-in, encryption, segregation of duties, web views.
+          - group: core
+            paths: tests/core tests/multicompany tests/web tests/parity
+          # Pure computation: attendance and payroll engines, BS calendar (golden cases and property tests).
+          - group: engines
+            paths: tests/engines
+          # Modules: e-signatures, finance, jobs, talent, work, insights, personal settings, devices.
+          - group: modules
+            paths: tests/esign tests/finance tests/jobs tests/talent tests/work tests/insights tests/phase6 tests/devices
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_USER: hajiri, POSTGRES_PASSWORD: hajiri, POSTGRES_DB: hajiri }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U hajiri" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://hajiri:hajiri@localhost:5432/hajiri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { enable-cache: true, cache-dependency-glob: "requirements*.txt" }
+      - run: uv venv --python ${{ env.PYTHON_VERSION }} && uv pip install -r requirements-dev.txt
+      - name: pytest (${{ matrix.group }})
+        run: >
+          .venv/bin/python -m pytest -q -p no:cacheprovider ${{ matrix.paths }}
+          --junitxml=reports/backend-${{ matrix.group }}.xml --durations=15
+      - name: Keep the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-${{ matrix.group }}-report
+          path: reports/
+          retention-days: 14
+
+  browser:
+    name: Browser tests (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_USER: hajiri, POSTGRES_PASSWORD: hajiri, POSTGRES_DB: hajiri }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U hajiri" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://hajiri:hajiri@localhost:5432/hajiri
+      E2E_SHOTS: ${{ github.workspace }}/e2e-shots
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "${{ env.NODE_VERSION }}"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the web app the browser tests open
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund && npm run build
+      - uses: astral-sh/setup-uv@v6
+        with: { enable-cache: true, cache-dependency-glob: "requirements*.txt" }
+      - run: uv venv --python ${{ env.PYTHON_VERSION }} && uv pip install -r requirements-dev.txt
+      - name: Chromium
+        run: .venv/bin/python -m playwright install --with-deps chromium
+      - run: mkdir -p "$E2E_SHOTS"
+      - name: Sign-in, themes, menu, work week, e-signatures, screen fit, language
+        run: .venv/bin/python -m pytest -q -p no:cacheprovider tests/e2e --junitxml=reports/browser.xml
+      - name: Keep the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: browser-report, path: reports/, retention-days: 14 }
+      - name: Keep screenshots when something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: browser-screenshots, path: e2e-shots/, retention-days: 14 }
+
+  frontend:
+    name: Frontend (unit tests, build, size)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run: { working-directory: frontend }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "${{ env.NODE_VERSION }}"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: npm test
-      - run: npm run build
+      - name: Unit tests (navigation, translator)
+        run: npm test
+      - name: Production build
+        run: npm run build
+      # The first download must stay small for slow phone connections: the entry script under 200 kB gzipped.
+      - name: Bundle size budget
+        run: |
+          size=$(find dist/assets -name 'index-*.js' -exec gzip -c {} \; | wc -c)
+          echo "Entry script: $((size / 1024)) kB gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$size" -lt 204800
 
-  backend:
+  docker:
+    name: Deploy image builds
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: hajiri
-          POSTGRES_PASSWORD: hajiri
-          POSTGRES_DB: hajiri
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U hajiri" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      DATABASE_URL: postgres://hajiri:hajiri@localhost:5432/hajiri
-      RUN_WORKER: "false"
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the one-container image (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  security:
+    name: Security (secrets, dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      # Fails the build if a password, key or token is committed.
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
       - uses: astral-sh/setup-uv@v6
-      - run: uv venv --python 3.13 && uv pip install -r requirements-dev.txt
-      # Browser tests (tests/e2e) need the web build and Chromium; they skip themselves without them.
-      - run: .venv/bin/python -m pytest -q -p no:cacheprovider tests --ignore=tests/e2e
+      # Known vulnerabilities are reported in the run summary; they do not block a merge on their own.
+      - name: Python dependencies (pip-audit)
+        continue-on-error: true
+        run: uvx pip-audit -r requirements.txt
+      - name: Web app dependencies (npm audit, production only)
+        continue-on-error: true
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high

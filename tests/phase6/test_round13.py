@@ -123,3 +123,21 @@ def test_offline_clock_in_keeps_phone_time(client, r13):
     old = {**body, 'idempotencyKey': 'offline-test-2',
            'clientTime': (datetime.now(timezone.utc) - timedelta(days=4)).isoformat().replace('+00:00', 'Z')}
     assert _call(client, 'post', '/punch', r13['emp'], old).status_code == 400
+
+
+def test_dashboard_overview(client, r13):
+    from hajiri.core.clock import npt_today
+    r = _call(client, 'get', '/dashboard/overview?range=this_week', r13['hr'])
+    assert r.status_code == 200, r.content
+    o = r.json()
+    sunday = npt_today() - timedelta(days=(npt_today().weekday() + 1) % 7)
+    assert o['from'] == sunday.isoformat() and o['to'] == npt_today().isoformat() and len(o['attendance']) == o['days']
+    assert [k['key'] for k in o['kpis']] == ['rate', 'late', 'leave', 'overtime']
+    assert set(o['today']) == {'expected', 'onTime', 'late', 'leave', 'absent', 'notIn'} and len(o['headcount']) == 6
+    assert o['people']['count'] >= 1 and o['waiting'] is not None
+    last = _call(client, 'get', '/dashboard/overview?range=last_month', r13['hr']).json()
+    assert last['to'] < npt_today().isoformat() and last['days'] >= 29
+    custom = _call(client, 'get', f'/dashboard/overview?range=custom&from={(npt_today() - timedelta(days=9)).isoformat()}&to={npt_today().isoformat()}', r13['hr'])
+    assert custom.json()['days'] == 10
+    assert _call(client, 'get', '/dashboard/overview?range=custom&from=2026-01-10&to=2025-01-01', r13['hr']).status_code == 400
+    assert _call(client, 'get', '/dashboard/overview', r13['emp']).status_code == 403

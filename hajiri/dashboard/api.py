@@ -63,3 +63,14 @@ def activity(request):
     """The company's activity log in plain words (hajiri.dashboard.activity), for HR and administrators."""
     from .activity import activity_log
     return Response(activity_log(request.user, request.query_params.dict()))
+
+
+@extend_schema(operation_id='dashboard_overview', responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def overview(request):
+    """Counters with trends, today's ring and charts for a range: ?range=this_week|last_week|this_month|last_month|
+    last_3_months|custom (&from=&to=). HR, executives and managers."""
+    from .overview import overview as build
+    q = request.query_params
+    return Response(build(request.user, q.get('range') or 'this_month', q.get('from'), q.get('to')))

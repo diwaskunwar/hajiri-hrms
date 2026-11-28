@@ -9,4 +9,5 @@ urlpatterns = [
     path('api/v1/dashboard/inbox', api.inbox, name='api_inbox'),
     path('api/v1/dashboard/cards', api.cards, name='api_dashboard_cards'),
     path('api/v1/dashboard/activity', api.activity, name='api_dashboard_activity'),
+    path('api/v1/dashboard/overview', api.overview, name='api_dashboard_overview'),
 ]

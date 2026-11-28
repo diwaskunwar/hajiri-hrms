@@ -596,3 +596,170 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 html[data-hj-theme='indigo'] .hj-tab[data-active] svg,
 html[data-hj-theme='contrast'] .hj-tab[data-active] svg { color: var(--hj-side-fg); }
 .hj-tab:active { transform: scale(0.96); }
+
+/* ---------------------------------------------------------------- dashboard overview */
+.hj-overview { display: flex; flex-direction: column; gap: 16px; transition: opacity 200ms var(--hj-ease); }
+.hj-overview.is-updating { opacity: 0.72; }
+.hj-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.hj-kpi {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 132px;
+  padding: 16px 16px 0;
+  border-radius: 18px;
+  background: var(--hj-surface);
+  border: 1px solid var(--hj-line-soft);
+  box-shadow: var(--hj-shadow-soft);
+  transition: transform 180ms var(--hj-ease), box-shadow 180ms var(--hj-ease);
+}
+.hj-kpi:hover { transform: translateY(-2px); box-shadow: var(--hj-shadow-lift); }
+.hj-kpi:nth-child(5n + 1) { background: linear-gradient(160deg, var(--hj-tile-1), var(--hj-surface) 75%); }
+.hj-kpi:nth-child(5n + 2) { background: linear-gradient(160deg, var(--hj-tile-2), var(--hj-surface) 75%); }
+.hj-kpi:nth-child(5n + 3) { background: linear-gradient(160deg, var(--hj-tile-3), var(--hj-surface) 75%); }
+.hj-kpi:nth-child(5n + 4) { background: linear-gradient(160deg, var(--hj-tile-4), var(--hj-surface) 75%); }
+.hj-kpi:nth-child(5n + 5) { background: linear-gradient(160deg, var(--hj-tile-5), var(--hj-surface) 75%); }
+.hj-kpi-label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hj-muted); }
+.hj-kpi-value { font-size: 32px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.05; color: var(--mantine-color-text); }
+.hj-kpi-unit { font-size: 15px; font-weight: 600; color: var(--hj-muted); }
+.hj-kpi-change { font-size: 12.5px; font-weight: 600; color: var(--hj-muted); }
+.hj-kpi-change[data-good='true'] { color: var(--hj-ok); }
+.hj-kpi-change[data-good='false'] { color: var(--hj-bad); }
+.hj-spark { width: calc(100% + 32px); height: 34px; margin: auto -16px 0; display: block; }
+.hj-spark-line { fill: none; stroke: var(--hj-hydro); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; animation: hj-draw 900ms 200ms var(--hj-ease-out) forwards; }
+.hj-spark-fill { fill: var(--hj-hydro-soft); opacity: 0; animation: hj-fade 600ms 500ms forwards; }
+@keyframes hj-draw { to { stroke-dashoffset: 0; } }
+
+.hj-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 75em) { .hj-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 48em) { .hj-charts { grid-template-columns: 1fr; } .hj-charts > * { grid-column: auto !important; } }
+.hj-ring-track { fill: none; stroke: var(--hj-line-soft); stroke-width: 16; }
+.hj-ring-part {
+  fill: none;
+  stroke-width: 16;
+  transform: rotate(-90deg);
+  transform-origin: 80px 80px;
+  stroke-dasharray: 0 var(--gap);
+  stroke-dashoffset: var(--off);
+  animation: hj-ring-grow 900ms 150ms var(--hj-ease-out) forwards;
+}
+@keyframes hj-ring-grow { to { stroke-dasharray: var(--len) var(--gap); } }
+.hj-ring-num { font-size: 34px; font-weight: 750; fill: var(--mantine-color-text); font-variant-numeric: tabular-nums; }
+.hj-ring-sub { font-size: 12px; font-weight: 600; fill: var(--hj-muted); }
+.hj-ring-legend { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hj-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.hj-hero .hj-range { background: var(--hj-hero-tab); border-color: var(--hj-hero-tab-line); }
+.hj-hero .hj-range .mantine-SegmentedControl-label { color: var(--hj-hero-muted); }
+.hj-hero .hj-range .mantine-SegmentedControl-label[data-active] { color: var(--hj-hero-tab-active-fg); }
+.hj-hero .hj-range .mantine-SegmentedControl-indicator { background: var(--hj-hero-tab-active-bg); }
+html[data-motion='off'] .hj-spark-line, html[data-motion='off'] .hj-spark-fill { stroke-dashoffset: 0; opacity: 1; }
+html[data-motion='off'] .hj-ring-part { stroke-dasharray: var(--len) var(--gap); }
+@media (prefers-reduced-motion: reduce) {
+  .hj-spark-line { animation: none; stroke-dashoffset: 0; }
+  .hj-spark-fill { animation: none; opacity: 1; }
+  .hj-ring-part { animation: none; stroke-dasharray: var(--len) var(--gap); }
+}
+
+/* Overview grid: Today | four counters (2x2) | attendance by day; then departments | leave | people. */
+.hj-ov-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-areas: 'today kpis trend' 'dept leave people';
+}
+.hj-ov-grid > div > * { height: 100%; }
+.hj-ov-today { grid-area: today; }
+.hj-ov-kpis { grid-area: kpis; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.hj-ov-trend { grid-area: trend; }
+.hj-ov-dept { grid-area: dept; }
+.hj-ov-leave { grid-area: leave; }
+.hj-ov-people { grid-area: people; }
+.hj-ov-kpis .hj-kpi { min-height: 0; padding: 14px 14px 0; }
+.hj-ov-kpis .hj-kpi-value { font-size: 26px; }
+.hj-ov-kpis .hj-spark { width: calc(100% + 28px); margin: auto -14px 0; height: 28px; }
+@media (max-width: 75em) {
+  .hj-ov-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'today kpis' 'trend trend' 'dept dept' 'leave people'; }
+}
+@media (max-width: 48em) {
+  .hj-ov-grid { grid-template-columns: 1fr; grid-template-areas: 'today' 'kpis' 'trend' 'dept' 'leave' 'people'; }
+}
+.hj-range-wrap { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.hj-range-wrap::-webkit-scrollbar { display: none; }
+.hj-hero .hj-range-wrap .mantine-Button-root[data-variant='default'] { background: var(--hj-hero-tab); color: var(--hj-hero-fg); border-color: var(--hj-hero-tab-line); }
+.hj-card-group { margin-top: 4px; }
+.hj-card-group-title { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hj-muted); margin: 6px 2px 8px; }
+/* Today ring: ring and legend side by side when there is room, stacked when the card is narrow. */
+.hj-ring-body { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; }
+.hj-ring-body .hj-ring-legend { flex: 1 1 150px; min-width: 150px; }
+.hj-ov-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.1fr) minmax(0, 1.75fr); }
+@media (max-width: 75em) { .hj-ov-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-width: 48em) { .hj-ov-grid { grid-template-columns: 1fr; } }
+
+/* Overview v2: a summary band (six numbers with dividers, today's bar), then two rows of charts. Calm and spaced. */
+.hj-overview { gap: 20px; }
+.hj-band { padding: 0 !important; overflow: hidden; }
+.hj-stats-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.hj-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px 22px;
+  min-width: 0;
+  border-left: 1px solid var(--hj-line-soft);
+  transition: background-color 160ms var(--hj-ease);
+}
+.hj-stat:first-child { border-left: 0; }
+.hj-stat:hover { background: var(--hj-hydro-soft); }
+.hj-stat-label { font-size: 12.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--hj-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hj-stat-row { display: flex; align-items: baseline; gap: 6px; }
+.hj-stat-value { font-size: 30px; font-weight: 750; letter-spacing: -0.03em; line-height: 1; color: var(--mantine-color-text); }
+.hj-stat-unit { font-size: 14px; font-weight: 600; color: var(--hj-muted); white-space: nowrap; }
+.hj-stat-note { font-size: 13px; color: var(--hj-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hj-pill {
+  align-self: flex-start;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--hj-line-soft);
+  color: var(--hj-muted);
+  white-space: nowrap;
+}
+.hj-pill[data-good='true'] { background: color-mix(in srgb, var(--hj-ok) 15%, transparent); color: var(--hj-ok); }
+.hj-pill[data-good='false'] { background: color-mix(in srgb, var(--hj-bad) 15%, transparent); color: var(--hj-bad); }
+.hj-today { padding: 14px 22px 18px; border-top: 1px solid var(--hj-line-soft); }
+.hj-today-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 10px; }
+.hj-today-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--hj-muted); }
+.hj-today-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.hj-today-legend b { color: var(--mantine-color-text); }
+.hj-today-bar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; gap: 2px; background: var(--hj-line-soft); }
+.hj-today-bar span { min-width: 6px; transform-origin: left; animation: hj-grow-x 700ms 150ms var(--hj-ease-out) both; }
+@keyframes hj-grow-x { from { transform: scaleX(0); } to { transform: none; } }
+.hj-ov-row { display: grid; gap: 20px; }
+.hj-ov-row-a { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.hj-ov-row-b { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.hj-ov-row > * { height: 100%; }
+@media (max-width: 75em) {
+  .hj-stats-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hj-stat:nth-child(4) { border-left: 0; }
+  .hj-stat:nth-child(n + 4) { border-top: 1px solid var(--hj-line-soft); }
+  .hj-ov-row-a, .hj-ov-row-b { grid-template-columns: 1fr; }
+}
+@media (max-width: 36em) {
+  .hj-stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hj-stat { padding: 16px; border-left: 0; border-top: 1px solid var(--hj-line-soft); }
+  .hj-stat:nth-child(even) { border-left: 1px solid var(--hj-line-soft); }
+  .hj-stat:nth-child(-n + 2) { border-top: 0; }
+  .hj-stat-value { font-size: 26px; }
+}
+html[data-motion='off'] .hj-today-bar span { animation: none; }
+@media (prefers-reduced-motion: reduce) { .hj-today-bar span { animation: none; } }
+/* Dashboard spacing: room between the band and the chart rows. */
+.hj-overview { gap: 28px; }
+.hj-ov-row { gap: 24px; }
+.hj-stat { padding: 24px 26px; gap: 8px; }
+.hj-today { padding: 18px 26px 22px; }
+.hj-card-group + .hj-card-group { margin-top: 20px; }
+@media (max-width: 36em) { .hj-overview { gap: 20px; } .hj-ov-row { gap: 16px; } .hj-stat { padding: 16px; } }

@@ -23,6 +23,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { errorMessage } from '../api/client';
 import { toast } from '../lib/toast';
 import { Brand } from '../components/Brand';
+import { useCountUp } from '../lib/useCountUp';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { ORG_NAME } from '../brand.js';
 
@@ -50,31 +51,6 @@ function useNow() {
     return () => clearInterval(id);
   }, []);
   return now;
-}
-
-/** Counts up to `to` once, over about a second (shows the final number at once when movement is off). */
-function useCountUp(to) {
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    const still = document.documentElement.dataset.motion === 'off' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (still) {
-      setV(to);
-      return undefined;
-    }
-    let raf;
-    const t0 = performance.now();
-    const step = (t) => {
-      const p = Math.min(1, (t - t0) / 1100);
-      setV(Math.round(to * (1 - (1 - p) ** 3)));
-      if (p < 1) raf = requestAnimationFrame(step);
-    };
-    const start = setTimeout(() => (raf = requestAnimationFrame(step)), 700);
-    return () => {
-      clearTimeout(start);
-      cancelAnimationFrame(raf);
-    };
-  }, [to]);
-  return v;
 }
 
 const WORDS = ['attendance', 'leave', 'payroll', 'people'];
@@ -191,7 +167,7 @@ function Showcase() {
   const now = useNow();
   const bins = useSampleMorning();
   const max = Math.max(...bins);
-  const pay = useCountUp(68450);
+  const pay = Math.round(useCountUp(68450, { delay: 700, duration: 1100 }));
   const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const hour = now.getHours();
   return (
