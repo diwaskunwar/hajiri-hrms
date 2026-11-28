@@ -1,0 +1,13 @@
+.venv
+.env
+.env.*
+.claude
+.hypothesis
+.pytest_cache
+**/__pycache__
+frontend/node_modules
+frontend/dist
+tests
+docs
+data
+logs

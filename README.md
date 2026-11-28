@@ -115,7 +115,8 @@ poolers do not keep. Query parameters such as `sslmode=require` are passed to th
 
 The root `Dockerfile` builds the web app and the API into one container that migrates at start and listens on
 `$PORT`, for platforms such as Railway. Step-by-step for a free Railway trial with PostgreSQL 18:
-[`deploy/RAILWAY.md`](deploy/RAILWAY.md).
+[`deploy/RAILWAY.md`](deploy/RAILWAY.md). The live demo runs on Vercel (web app on the CDN, Django as a Python
+function, database on Railway): [`deploy/VERCEL.md`](deploy/VERCEL.md).
 
 ## Run with Docker Compose
 

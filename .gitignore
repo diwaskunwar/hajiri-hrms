@@ -41,3 +41,8 @@ playwright-report/
 graphify-out/
 .ruff_cache/
 .mypy_cache/
+
+# Vercel CLI link (local project ids)
+.vercel/
+.vercel
+.env*
