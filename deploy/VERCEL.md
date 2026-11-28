@@ -6,7 +6,9 @@ How it is put together (`vercel.json`):
 - The web app is built (`frontend/`, `npm run build`) and served from Vercel's CDN; every unknown path falls back to
   `index.html`.
 - `/api/*`, `/health` and `/static/*` go to `api/index.py`, which is the Django app (Python 3.13, `.python-version`).
-- The database is PostgreSQL 18 on Railway (the Hulas Group demo, see `RAILWAY.md`).
+- The database is PostgreSQL 18 on Railway in Singapore (the Hulas Group demo, see `RAILWAY.md`). The function runs in
+  Singapore too (`"regions": ["sin1"]`): every page makes many small database queries, so the function must sit next
+  to the database (in Vercel's default US region the same pages took 11-14 seconds instead of under one).
 - There is no always-on process, so the background worker is off (`RUN_WORKER=false`): clock-in reminders, daily
   notices and the notification outbox do not run by themselves on Vercel. Run the worker elsewhere, or add Vercel
   Cron later.
