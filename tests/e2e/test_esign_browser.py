@@ -7,10 +7,12 @@ Needs `npm run build` in frontend/ and `playwright install chromium`; skipped ot
 import base64
 import io
 import os
+import re
 from pathlib import Path
 
 import pytest
 from django.conf import settings
+from playwright.sync_api import expect
 
 from hajiri.db.models import SignatureRequest
 from tests.core.fixtures import PW, bearer
@@ -247,7 +249,7 @@ def test_sidebar_shows_documents_for_hr_and_employees(new_page, setup):
     nav = page.locator('.hj-nav')
     nav.get_by_text('My documents').click()
     nav.get_by_role('link', name='Sign documents').wait_for()
-    assert nav.get_by_role('link', name='Sign documents').inner_text().strip().endswith('1')   # the waiting count
+    expect(nav.get_by_role('link', name='Sign documents')).to_have_text(re.compile(r'1\s*$'))   # the waiting count, loads a moment later
     nav.get_by_role('link', name='Sign documents').click()
     page.wait_for_url('**/me/profile/sign')
     page.get_by_role('heading', name='Sign documents').or_(page.get_by_text('Sign documents').nth(1)).first.wait_for()

@@ -21,7 +21,8 @@ def test_dashboard_cards_activity_and_schedules(live_server, new_page, iw):  # n
     page.on('pageerror', lambda e: errors.append(str(e)))
     _sign_in(page, base, iw['hr'].email)
     page.goto(f'{base}/dashboard')
-    page.get_by_role('link', name='People', exact=True).wait_for()
+    people = page.locator('a.hj-stat', has_text='People')   # the overview's first number
+    people.wait_for()
     page.wait_for_timeout(800)   # let the cards finish rising in
     page.screenshot(path=str(shots / 'insights-dashboard.png'))
     assert 'Could not load' not in page.inner_text('body')
@@ -34,7 +35,7 @@ def test_dashboard_cards_activity_and_schedules(live_server, new_page, iw):  # n
     keys = DashboardLayout.objects.get().widgets
     assert 'attendance_rate' in keys and 'birthdays' not in keys
 
-    page.get_by_role('link', name='People', exact=True).click()
+    people.click()
     page.wait_for_url(lambda u: '/employees' in u)
 
     for path in ('/reports/activity', '/reports/scheduled'):
