@@ -163,7 +163,7 @@ def _check_placements(signers: list[dict], page_count: int) -> None:
     for s in signers:
         for p in s['placements']:
             if not (p['page'] == -1 or 0 <= p['page'] < page_count):
-                raise BadRequestError(f"A signature box for {s['name']} is on a page the document does not have.")
+                raise BadRequestError(f"A field for {s['name']} is on a page the document does not have.")
 
 
 # ---------------------------------------------------------------- HR
@@ -230,6 +230,37 @@ def _create_one(user: AuthUser, company_id: str, *, file_id: str, data: bytes, p
           after={'title': title, 'signers': [s['name'] for s in signers], 'sha256': r.original_sha256,
                  'batch': str(batch_id) if batch_id else None})
     return r
+
+
+@transaction.atomic
+def send_again(user: AuthUser, request_id: str) -> dict:
+    """A new draft from a finished, declined or voided document, to be signed again: a copy of the same PDF, the same
+    signers (those who can still sign) with their fields, order and message. The old one stays as it was."""
+    _require_hr(user)
+    company_id = company_id_of(user)
+    old = _load(company_id, request_id)
+    if old.status not in ('completed', 'declined', 'voided'):
+        raise ConflictError('Only a completed, declined or voided document can be sent again.')
+    f = read_file(company_id, str(old.original_file_id))
+    if hashlib.sha256(f['data']).hexdigest() != old.original_sha256:
+        raise ConflictError('The stored document does not match what was sent. Upload it again.')
+    signers, skipped = [], []
+    for s in _signers(old):
+        one, why = _signer_or_skip(company_id, s.employee_id, s.placements)
+        if one is None:
+            skipped.append(why)
+        else:
+            signers.append({**one, 'sort_order': len(signers)})
+    if not signers:
+        raise BadRequestError('Nobody on this document can sign any more: ' + '; '.join(skipped[:3]))
+    copy = save_file(company_id=company_id, purpose='signature_document', filename=f.get('filename') or f'{old.title}.pdf',
+                     file=ParsedFile('application/pdf', f['data']), uploaded_by=user.id)
+    r = _create_one(user, company_id, file_id=copy['id'], data=f['data'], pages=old.page_count, title=old.title,
+                    message=old.message, sequential=old.sequential, due_on=None, signers=signers)
+    attach_file(company_id=company_id, file_id=copy['id'], user_id=user.id, purpose='signature_document',
+                attached_to=f'signature_request:{r.id}')
+    _event(r, 'updated', actor=user.id, copiedFrom=str(old.id))
+    return {'request': _out(r), 'skipped': skipped}
 
 
 def _signer_or_skip(company_id: str, employee_id, placements: list[dict]) -> tuple[dict | None, str | None]:
@@ -451,6 +482,9 @@ def get_request(user: AuthUser, request_id: str) -> dict:
         import base64
         png = read_file(str(r.company_id), str(mine.signature_file_id))['data']
         out['me']['signatureImage'] = 'data:image/png;base64,' + base64.b64encode(png).decode()
+        if mine.initials_file_id:
+            ini = read_file(str(r.company_id), str(mine.initials_file_id))['data']
+            out['me']['initialsImage'] = 'data:image/png;base64,' + base64.b64encode(ini).decode()
     return out
 
 
@@ -505,9 +539,17 @@ def _approval_payload(r: SignatureRequest, s: SignatureSigner, signed_at_iso: st
                        'ip': ip, 'consent': CONSENT, 'values': values}, sort_keys=True, separators=(',', ':'))
 
 
+IMAGE_KINDS = ('signature', 'initials')
+#: Names used in messages for fields without a label.
+KIND_NAMES = {'name': 'Name', 'email': 'Email', 'date': 'Date', 'text': 'A text field', 'number': 'A number field',
+              'checkbox': 'A checkbox', 'select': 'A dropdown'}
+
+
 def _field_values(signer: SignatureSigner, given: list[dict]) -> list:
-    """One entry per placement: None for signature boxes, the trimmed text for the others. Required fields must be
-    filled; values for signature boxes or unknown indexes are refused."""
+    """One entry per placement: None for signature and initials boxes, the value for the others ('true' for a ticked
+    checkbox). Name, email and date are always required; the others when HR marked them so. Numbers must be numbers
+    and dropdown answers one of the choices; values for image boxes or unknown indexes are refused."""
+    import re
     typed = {}
     for v in given:
         if v['index'] in typed:
@@ -516,15 +558,26 @@ def _field_values(signer: SignatureSigner, given: list[dict]) -> list:
     out = []
     for i, p in enumerate(signer.placements):
         kind = p.get('kind', 'signature')
-        if kind == 'signature':
+        if kind in IMAGE_KINDS:
             if i in typed:
-                raise BadRequestError('A signature box cannot take text.')
+                raise BadRequestError('A signature or initials box cannot take text.')
             out.append(None)
             continue
         value = typed.pop(i, '')
-        if not value and (kind in ('name', 'date') or p.get('required', True)):
-            label = p.get('label') or {'name': 'Name', 'date': 'Date'}.get(kind, 'A field')
-            raise BadRequestError(f'Fill in "{label}" before signing.')
+        label = p.get('label') or KIND_NAMES.get(kind, 'A field')
+        if kind == 'checkbox':
+            if value not in ('', 'true', 'false'):
+                raise BadRequestError(f'"{label}" can only be ticked or not.')
+            value = 'true' if value == 'true' else ''
+        if not value and (kind in ('name', 'email', 'date') or p.get('required', True)):
+            raise BadRequestError(f'Tick "{label}" before signing.' if kind == 'checkbox'
+                                  else f'Fill in "{label}" before signing.')
+        if value and kind == 'number' and not re.fullmatch(r'-?[\d,]*\.?\d+', value):
+            raise BadRequestError(f'"{label}" must be a number.')
+        if value and kind == 'email' and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', value):
+            raise BadRequestError(f'"{label}" must be an email address.')
+        if value and kind == 'select' and value not in (p.get('options') or []):
+            raise BadRequestError(f'Choose one of the options for "{label}".')
         out.append(value or None)
     if typed:
         raise BadRequestError('A value was sent for a field you do not have.')
@@ -568,12 +621,20 @@ def sign(user: AuthUser, request_id: str, body: dict, *, ip: str | None, user_ag
     stored = save_file(company_id=company_id, purpose='signature_image', filename=f'signature-{mine.name}.png',
                        file=ParsedFile(image.mime, image.data), uploaded_by=user.id,
                        attached_to=f'signature_signer:{mine.id}')
+    initials_id = None
+    if any(p.get('kind') == 'initials' for p in mine.placements):
+        if not b.get('initials'):
+            raise BadRequestError('Add your initials before signing.')
+        ini = parse_upload(b['initials'], allowed=('image/png',), max_bytes=SIGNATURE_IMAGE_MAX)
+        initials_id = save_file(company_id=company_id, purpose='signature_image', filename=f'initials-{mine.name}.png',
+                                file=ParsedFile(ini.mime, ini.data), uploaded_by=user.id,
+                                attached_to=f'signature_signer:{mine.id}')['id']
     at = clock_now()
     payload = _approval_payload(r, mine, at.isoformat(), ip, stored['sha256'], values)
     SignatureSigner.objects.for_company(str(r.company_id)).filter(pk=mine.pk).update(
         status='signed', signed_at=at, signature_file_id=stored['id'], ip=ip, user_agent=(user_agent or '')[:400],
         consent=CONSENT, approval_payload=payload, approval_signature=sign_approval(APPROVAL_KIND, payload),
-        viewed_at=mine.viewed_at or at, field_values=values)
+        viewed_at=mine.viewed_at or at, field_values=values, initials_file_id=initials_id)
     _event(r, 'signed', actor=user.id, signer=mine, ip=ip)
     audit('esign_sign', 'signature_signer', actor_id=user.id, row_id=mine.id,
           after={'request': str(r.id), 'document_sha256': r.original_sha256})
@@ -633,11 +694,12 @@ def _complete(r: SignatureRequest, signers: list[SignatureSigner]) -> None:
     marks = []
     for n, s in enumerate(signers, 1):
         image = read_file(company_id, str(s.signature_file_id))['data'] if s.signature_file_id else None
+        initials = read_file(company_id, str(s.initials_file_id))['data'] if s.initials_file_id else None
         marks.append(pdf.SignerMark(
             field_name=f'Signature{n}', name=s.name, signed_at=s.signed_at, image_png=image, reason=f'Signed by {s.name}',
             placements=tuple(pdf.Placement(p['page'], p['x'], p['y'], p['w'], p['h'], p.get('kind', 'signature'))
                              for p in s.placements),
-            values=tuple(s.field_values or ())))
+            values=tuple(s.field_values or ()), initials_png=initials, email=s.email))
     data = pdf.build_signed_pdf(original, trail, marks)
     stored = save_file(company_id=company_id, purpose='signed_document', filename=f'{r.title} (signed).pdf',
                        file=ParsedFile('application/pdf', data), uploaded_by=None,

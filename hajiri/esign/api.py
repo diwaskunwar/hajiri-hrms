@@ -91,6 +91,12 @@ class SendView(ApiView):
         return Response({'request': services.send_request(request.user, id)})
 
 
+class SendAgainView(ApiView):
+    @extend_schema(operation_id='esign_request_send_again', request=None, responses=dict)
+    def post(self, request, id):
+        return Response(services.send_again(request.user, id), status=201)
+
+
 class RemindView(ApiView):
     @extend_schema(operation_id='esign_request_remind', request=None, responses=dict)
     def post(self, request, id):

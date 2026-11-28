@@ -243,10 +243,11 @@ class Placement:
     y: float
     w: float
     h: float
-    kind: str = 'signature'   # 'signature' (a digital signature), 'name' or 'date' (filled in as text)
+    kind: str = 'signature'   # signature, initials, name, email, date, text, number, checkbox or select
 
 
-KINDS = ('signature', 'name', 'date')
+#: Fields drawn as text; signature and initials are images; a ticked checkbox is a drawn tick.
+TEXT_KINDS = ('name', 'email', 'date', 'text', 'number', 'select')
 
 
 @dataclass(frozen=True)
@@ -258,6 +259,8 @@ class SignerMark:
     placements: tuple[Placement, ...]
     reason: str
     values: tuple = ()        # what the signer typed, one per placement (None for signature boxes)
+    initials_png: bytes | None = None   # the signer's initials, for initials boxes
+    email: str | None = None
 
 
 NPT = timezone(timedelta(hours=5, minutes=45), 'NPT')
@@ -340,6 +343,61 @@ def _stamp_text(writer, page: int, place: Placement, text: str, page_box: tuple[
     StaticContentStamp(writer, style, BoxConstraints(width=bw, height=bh)).apply(page, rect[0], rect[1])
 
 
+def _fit_image(png: bytes, box: tuple[int, int, int, int]) -> bytes:
+    """A transparent PNG the size of the box (at 4x) with the image trimmed and fitted in the middle."""
+    from PIL import Image
+    scale = 4
+    bw, bh = max(20, (box[2] - box[0]) * scale), max(10, (box[3] - box[1]) * scale)
+    canvas = Image.new('RGBA', (bw, bh), (255, 255, 255, 0))
+    img = Image.open(io.BytesIO(png)).convert('RGBA')
+    bbox = img.getbbox()
+    if bbox:
+        img = img.crop(bbox)
+    img.thumbnail((bw - 8, bh - 8), Image.LANCZOS)
+    canvas.alpha_composite(img, ((bw - img.width) // 2, (bh - img.height) // 2))
+    out = io.BytesIO()
+    canvas.save(out, 'PNG')
+    return out.getvalue()
+
+
+def _tick_image(box: tuple[int, int, int, int]) -> bytes:
+    """A ticked checkbox the size of the box (at 4x): a square with a tick, drawn (no font needed)."""
+    from PIL import Image, ImageDraw
+    scale = 4
+    bw, bh = max(12, (box[2] - box[0]) * scale), max(12, (box[3] - box[1]) * scale)
+    canvas = Image.new('RGBA', (bw, bh), (255, 255, 255, 0))
+    d = ImageDraw.Draw(canvas)
+    side = min(bw, bh) - 4
+    x0, y0 = (bw - side) // 2, (bh - side) // 2
+    lw = max(2, side // 10)
+    d.rectangle([x0, y0, x0 + side, y0 + side], outline=(40, 46, 56, 255), width=max(1, lw // 2))
+    d.line([(x0 + side * 0.2, y0 + side * 0.55), (x0 + side * 0.42, y0 + side * 0.78), (x0 + side * 0.82, y0 + side * 0.25)],
+           fill=(20, 24, 32, 255), width=lw, joint='curve')
+    out = io.BytesIO()
+    canvas.save(out, 'PNG')
+    return out.getvalue()
+
+
+def _stamp_png(writer, page: int, place: Placement, make, page_box: tuple[float, float] | None) -> None:
+    """Draw the PNG `make(rect)` returns into the box on the page as page content."""
+    from PIL import Image
+    from pyhanko.pdf_utils.layout import BoxConstraints
+    from pyhanko.stamp import StaticContentStamp
+    if page_box is not None:
+        x0, y0, (w, h) = 0.0, 0.0, page_box
+    else:
+        x0, y0, w, h = _box(None, writer, page)
+    left = x0 + place.x * w
+    top = y0 + h - place.y * h
+    bw, bh = max(6, int(place.w * w)), max(6, int(place.h * h))
+    rect = (int(left), int(top - bh), int(left) + bw, int(top))
+    style = StaticStampStyle(background=PdfImage(Image.open(io.BytesIO(make(rect)))), border_width=0,
+                             background_layout=SimpleBoxLayoutRule(x_align=AxisAlignment.ALIGN_MID,
+                                                                   y_align=AxisAlignment.ALIGN_MID,
+                                                                   margins=Margins(0, 0, 0, 0)))
+    StaticContentStamp(writer, style, BoxConstraints(width=bw, height=bh)).apply(page, rect[0], rect[1])
+
+
 def _rect(reader: PdfFileReader, page: int, p: Placement) -> tuple[int, int, int, int]:
     x0, y0, w, h = _box(None, reader, page)
     left = x0 + max(0.0, min(p.x, 1.0)) * w
@@ -361,26 +419,40 @@ def build_signed_pdf(original: bytes, trail: dict, marks: list[SignerMark]) -> b
     w = IncrementalPdfFileWriter(io.BytesIO(original), strict=False)
     _audit_page(w, size, trail)
     audit_index = last + 1
-    # Name and date boxes become page content, in the same update as the audit page, before anyone's signature.
+    # Everything except each signer's first signature box becomes page content, in the same update as the audit
+    # page and before anyone's digital signature: typed fields, ticks, initials and any further signature boxes.
     for mark in marks:
+        first_sig = next((i for i, p in enumerate(mark.placements) if p.kind == 'signature'), None)
         for i, place in enumerate(mark.placements):
-            if place.kind in ('name', 'date', 'text'):
-                typed = mark.values[i] if i < len(mark.values) else None
+            page = audit_index if place.page < 0 or place.page > last else place.page
+            pbox = size if page == audit_index else None
+            typed = mark.values[i] if i < len(mark.values) else None
+            if place.kind in TEXT_KINDS:
                 if typed is None and place.kind == 'name':
                     typed = mark.name
+                if typed is None and place.kind == 'email':
+                    typed = mark.email
                 if typed is None and place.kind == 'date':
                     typed = mark.signed_at.astimezone(NPT).strftime('%d %b %Y')
-                if not typed:
-                    continue                      # an optional text field left empty
-                page = audit_index if place.page < 0 or place.page > last else place.page
-                _stamp_text(w, page, place, typed, page_box=size if page == audit_index else None)
+                if typed:
+                    _stamp_text(w, page, place, typed, page_box=pbox)
+            elif place.kind == 'checkbox':
+                if typed:
+                    _stamp_png(w, page, place, _tick_image, pbox)
+            elif place.kind == 'initials':
+                png = mark.initials_png
+                if png:
+                    _stamp_png(w, page, place, lambda rect, png=png: _fit_image(png, rect), pbox)
+            elif place.kind == 'signature' and i != first_sig:
+                _stamp_png(w, page, place, lambda rect, m=mark: _appearance(m.image_png, m.name, m.signed_at, rect), pbox)
     buf = io.BytesIO()
     w.write(buf)
     data = buf.getvalue()
 
     signer = _pyhanko_signer(identity)
     for mark in marks:
-        boxes = [p for p in mark.placements if p.kind == 'signature'] or [Placement(-1, 0.55, 0.80, 0.36, 0.08)]
+        # One digital signature per signer, shown at their first signature box (the others are drawn above).
+        boxes = [p for p in mark.placements if p.kind == 'signature'][:1] or [Placement(-1, 0.55, 0.80, 0.36, 0.08)]
         for i, place in enumerate(boxes):
             reader = PdfFileReader(io.BytesIO(data), strict=False)
             page = audit_index if place.page < 0 or place.page > last else place.page

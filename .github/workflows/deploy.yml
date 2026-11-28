@@ -1,7 +1,7 @@
 # Production deploy (Vercel). Only the working branch goes live, never main, and only after CI is fully green on
 # that exact commit. Run it by hand from the Actions tab to redeploy.
 #
-# Needs three repository secrets (Settings → Secrets and variables → Actions):
+# Runs in the Vercel_prod environment (only this branch may deploy there). Secrets, in that environment or the repo:
 #   VERCEL_TOKEN       a token from vercel.com/account/tokens, scoped to the team
 #   VERCEL_ORG_ID      "orgId" in .vercel/project.json
 #   VERCEL_PROJECT_ID  "projectId" in .vercel/project.json
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
-      name: production
+      name: Vercel_prod
       url: ${{ steps.deploy.outputs.url }}
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}

@@ -65,7 +65,7 @@ export function trimmedPng(canvas, margin = 12) {
  * Draw (smooth strokes, undo), type (handwriting fonts) or upload (a photo or scan; the paper is made transparent)
  * a signature. Calls onChange with a trimmed transparent PNG data URL, or null while there is nothing.
  */
-export function SignaturePad({ defaultName = '', onChange, initial = 'draw' }) {
+export function SignaturePad({ defaultName = '', onChange, initial = 'draw', nameLabel = 'Your full name' }) {
   const [mode, setMode] = useState(initial);
   return (
     <Stack gap="sm">
@@ -83,10 +83,33 @@ export function SignaturePad({ defaultName = '', onChange, initial = 'draw' }) {
         ]}
       />
       {mode === 'draw' ? <DrawPad onChange={onChange} /> : null}
-      {mode === 'type' ? <TypePad defaultName={defaultName} onChange={onChange} /> : null}
+      {mode === 'type' ? <TypePad defaultName={defaultName} onChange={onChange} nameLabel={nameLabel} /> : null}
       {mode === 'upload' ? <UploadPad onChange={onChange} /> : null}
     </Stack>
   );
+}
+
+/** Initials from a name: the first letter of each word, at most three ("Sita Kumari Sharma" → "SKS"). */
+export function initialsOf(name = '') {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+}
+
+/** Text drawn in a handwriting font as a trimmed transparent PNG data URL (used for initials typed for you). */
+export async function typedPng(text, family = SIGNATURE_FONTS[0].family, ink = 'blue') {
+  await document.fonts.load(`64px "${family}"`, text).catch(() => undefined);
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 200;
+  const c = canvas.getContext('2d');
+  c.font = `110px "${family}", cursive`;
+  c.fillStyle = INKS[ink];
+  c.fillText(text, 30, 140);
+  return trimmedPng(canvas);
 }
 
 function Surface({ canvasRef, children, ...handlers }) {
@@ -257,7 +280,7 @@ function DrawPad({ onChange }) {
   );
 }
 
-function TypePad({ defaultName, onChange }) {
+function TypePad({ defaultName, onChange, nameLabel }) {
   const [name, setName] = useState(defaultName);
   const [font, setFont] = useState(SIGNATURE_FONTS[0].family);
   const [ink, setInk] = useState('blue');
@@ -304,7 +327,7 @@ function TypePad({ defaultName, onChange }) {
 
   return (
     <Stack gap="xs">
-      <TextInput label="Your full name" value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={60} autoFocus />
+      <TextInput label={nameLabel} value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={60} autoFocus />
       <SimpleGrid cols={2} spacing="xs">
         {SIGNATURE_FONTS.map((f) => (
           <UnstyledButton

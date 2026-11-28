@@ -73,8 +73,8 @@ class SignatureSigner(models.Model):
     email = models.TextField()
     sort_order = models.SmallIntegerField(db_default=0)
     status = models.TextField(choices=Status, db_default='pending')
-    #: [{page, kind, x, y, w, h, label?, required?}]: fractions of the page, origin top left; page -1 is the
-    #: audit-trail page. kind: signature, name, date or text.
+    #: [{page, kind, x, y, w, h, label?, required?, options?}]: fractions of the page, origin top left; page -1 is
+    #: the audit-trail page. kind: signature, initials, name, email, date, text, number, checkbox or select.
     placements = models.JSONField(db_default=models.Value([], output_field=models.JSONField()))
     #: What the signer typed, one entry per placement (None for signature boxes).
     field_values = models.JSONField(db_default=models.Value([], output_field=models.JSONField()))
@@ -84,6 +84,9 @@ class SignatureSigner(models.Model):
     decline_reason = models.TextField(blank=True, null=True)
     signature_file = models.ForeignKey('hajiri.StoredFile', models.DO_NOTHING, related_name='signature_signers',
                                        blank=True, null=True)
+    #: The signer's initials (drawn or typed), stamped in every initials box they have.
+    initials_file = models.ForeignKey('hajiri.StoredFile', models.DO_NOTHING, related_name='signature_signers_initials',
+                                      blank=True, null=True)
     ip = models.TextField(blank=True, null=True)
     user_agent = models.TextField(blank=True, null=True)
     consent = models.TextField(blank=True, null=True)
