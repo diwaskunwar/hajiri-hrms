@@ -12,7 +12,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
  * `overlay(pageIndex)` draws boxes over a page; `onPageClick(pageIndex, fx, fy)` gets fractions of the page from the
  * top left. Rendered with eval and scripting off, inside the app's strict Content-Security-Policy.
  */
-export function PdfPages({ url, overlay, onPageClick, maxWidth = 820, onLoaded }) {
+export function PdfPages({ url, overlay, onPageClick, onPageDrop, maxWidth = 820, onLoaded }) {
   const [doc, setDoc] = useState(null);
   const [error, setError] = useState(null);
 
@@ -54,13 +54,13 @@ export function PdfPages({ url, overlay, onPageClick, maxWidth = 820, onLoaded }
   return (
     <Stack gap="md" align="center">
       {Array.from({ length: doc.numPages }, (_, i) => (
-        <PdfPage key={i} doc={doc} index={i} overlay={overlay} onPageClick={onPageClick} maxWidth={maxWidth} />
+        <PdfPage key={i} doc={doc} index={i} overlay={overlay} onPageClick={onPageClick} onPageDrop={onPageDrop} maxWidth={maxWidth} />
       ))}
     </Stack>
   );
 }
 
-function PdfPage({ doc, index, overlay, onPageClick, maxWidth }) {
+function PdfPage({ doc, index, overlay, onPageClick, onPageDrop, maxWidth }) {
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
   const [size, setSize] = useState(null);
@@ -95,6 +95,16 @@ function PdfPage({ doc, index, overlay, onPageClick, maxWidth }) {
     onPageClick(index, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
   };
 
+  // A field type dragged from the palette and dropped on the page: fractions of where it was dropped.
+  const drop = (e) => {
+    if (!onPageDrop || !wrapRef.current) return;
+    const kind = e.dataTransfer.getData('application/x-hajiri-field');
+    if (!kind) return;
+    e.preventDefault();
+    const r = wrapRef.current.getBoundingClientRect();
+    onPageDrop(index, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, kind);
+  };
+
   return (
     <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
       <Paper
@@ -104,6 +114,8 @@ function PdfPage({ doc, index, overlay, onPageClick, maxWidth }) {
         shadow="xs"
         radius={2}
         onClick={click}
+        onDragOver={onPageDrop ? (e) => e.preventDefault() : undefined}
+        onDrop={onPageDrop ? drop : undefined}
         style={{
           position: 'relative',
           width: size?.w ?? maxWidth,
@@ -165,7 +177,7 @@ export function PageBox({ box, color, label, onClick, dashed, children, id, high
  * A box HR can drag to move and pull by its corner to resize; changes are reported as fractions of the page.
  * A click without moving calls onSelect; the × button calls onRemove.
  */
-export function EditableBox({ box, color, label, selected, onChange, onSelect, onRemove }) {
+export function EditableBox({ box, color, label, selected, onChange, onSelect, onRemove, id }) {
   const ref = useRef(null);
   const drag = useRef(null);
 
@@ -193,8 +205,8 @@ export function EditableBox({ box, color, label, selected, onChange, onSelect, o
     } else {
       onChange({
         ...d.box,
-        w: Math.min(Math.max(d.box.w + dx, 0.04), 1 - d.box.x),
-        h: Math.min(Math.max(d.box.h + dy, 0.015), 1 - d.box.y),
+        w: Math.min(Math.max(d.box.w + dx, 0.016), 1 - d.box.x),
+        h: Math.min(Math.max(d.box.h + dy, 0.01), 1 - d.box.y),
       });
     }
   };
@@ -208,6 +220,7 @@ export function EditableBox({ box, color, label, selected, onChange, onSelect, o
   return (
     <div
       ref={ref}
+      id={id}
       data-box
       onPointerDown={start('move')}
       onPointerMove={move}

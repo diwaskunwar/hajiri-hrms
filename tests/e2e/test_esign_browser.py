@@ -87,11 +87,19 @@ def _open_document(page, base):
 
 def _finish(page):
     page.get_by_role('button', name='Finish and sign').click()
-    page.get_by_role('checkbox').check()
+    page.get_by_role('dialog', name='Confirm and sign').get_by_role('checkbox').check()
     page.get_by_role('textbox', name='Your Hajiri password').fill(PW)
     page.get_by_role('button', name='Sign document').click()
     # Done when the confirm dialog has gone (the server builds the signed PDF before answering).
     page.get_by_role('dialog', name='Confirm and sign').wait_for(state='detached', timeout=60000)
+
+
+# The full-screen dialog fits the window: its content does not scroll and the page does not either.
+FITS = '''() => {
+  const c = document.querySelector('.hj-sw-content');
+  const d = document.scrollingElement;
+  return c && c.scrollHeight <= c.clientHeight + 1 && d.scrollHeight <= d.clientHeight + 1;
+}'''
 
 
 @pytest.fixture
@@ -199,14 +207,17 @@ def test_hr_places_drags_and_sends(new_page, setup, tmp_path):
     with page.expect_file_chooser() as fc:
         page.get_by_role('button', name='Upload PDF (max 4 MB)').click()
     fc.value.set_files(str(pdf_path))
-    page.wait_for_selector('canvas', timeout=15000)
+    page.get_by_text('agreement.pdf').or_(page.get_by_text('contract.pdf')).first.wait_for(timeout=15000)
     page.get_by_role('textbox', name='Title').fill('Contract from the browser')
+    page.get_by_role('button', name='Next').click()                                 # 2. signers
     page.get_by_role('textbox', name='Add a signer').or_(page.get_by_role('combobox', name='Add a signer')).first.click()
     page.get_by_role('option', name='Sita Sharma (E001)').click()
+    page.get_by_role('button', name='Next').click()                                 # 3. place fields
+    page.wait_for_selector('canvas', timeout=15000)
 
     sheet = page.locator('[data-page="1"]')
     box = sheet.bounding_box()
-    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.7})       # a signature box
+    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.7})       # a signature (the default type)
     field = page.locator('[data-box]').first
     fb = field.bounding_box()
     page.mouse.move(fb['x'] + 20, fb['y'] + 10)                                     # drag it 60px right
@@ -214,16 +225,25 @@ def test_hr_places_drags_and_sends(new_page, setup, tmp_path):
     page.mouse.move(fb['x'] + 80, fb['y'] + 10, steps=5)
     page.mouse.up()
 
-    page.locator('.mantine-SegmentedControl-label', has_text='Text').click()
-    page.get_by_role('textbox', name='Field label').fill('Employee ID')
+    page.get_by_role('button', name='Text', exact=True).click()                     # a labelled text field
     sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.85})
+    page.get_by_role('textbox', name='Field label').fill('Employee ID')
+
+    page.get_by_role('button', name='Initials', exact=True).click()                 # initials, then on every page
+    sheet.click(position={'x': box['width'] * 0.85, 'y': box['height'] * 0.93})
+    page.get_by_role('button', name='Copy to every page').click()
+    page.screenshot(path=str(Path(os.environ.get('E2E_SHOTS', '/tmp')) / 'esign-editor.png'))
+    assert page.evaluate(FITS), 'the dialog must fit the window; only its panels scroll'
+
+    page.get_by_role('button', name='Next').click()                                 # 4. review and send
     page.get_by_role('button', name='Send', exact=True).click()
     page.get_by_role('dialog', name='Send a document for signing').wait_for(state='detached', timeout=30000)
 
     r = SignatureRequest.objects.get(title='Contract from the browser')
     assert r.status == 'sent'
     placements = r.signers.get().placements
-    assert [p['kind'] for p in placements] == ['signature', 'text'] and placements[1]['label'] == 'Employee ID'
+    assert [p['kind'] for p in placements] == ['signature', 'text', 'initials', 'initials']
+    assert placements[1]['label'] == 'Employee ID' and {p['page'] for p in placements[2:]} == {0, 1}
     # The drag moved the box right of where it was dropped (centred on 30% of the width).
     assert placements[0]['x'] > 0.3 - 0.15 + 0.03
     assert errors == []
@@ -312,3 +332,56 @@ def test_after_signing_my_boxes_show_what_i_signed(new_page, setup, login_as):
     page.get_by_text('Sita K. Sharma').wait_for()
     assert page.get_by_role('img', name='Your signature').first.is_visible()
     assert page.get_by_text('Ram Thapa signs here').first.is_visible()
+
+
+def test_signer_fills_initials_checkbox_and_dropdown(new_page, setup):
+    """Initials are made from the name, a checkbox is ticked on the page, a dropdown is chosen; the walk-through
+    button leads from one to the next and the signed copy records all of it."""
+    base, client, hr, sita, demo = setup
+    rid = _send(client, hr, demo['sita'], [
+        BOX,
+        {'page': 0, 'kind': 'initials', 'x': 0.85, 'y': 0.92, 'w': 0.08, 'h': 0.04},
+        {'page': 1, 'kind': 'initials', 'x': 0.85, 'y': 0.92, 'w': 0.08, 'h': 0.04},
+        {'page': 0, 'kind': 'checkbox', 'label': 'I have read the policy', 'x': 0.1, 'y': 0.3, 'w': 0.03, 'h': 0.02},
+        {'page': 0, 'kind': 'select', 'label': 'Shirt size', 'options': ['S', 'M', 'L'], 'x': 0.1, 'y': 0.4, 'w': 0.2, 'h': 0.03},
+    ])
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, sita.email)
+    _open_document(page, base)
+    page.get_by_role('button', name='Adopt your signature').click()
+    page.locator('.mantine-SegmentedControl-label', has_text='Type').click()
+    page.get_by_label('Your full name').fill('Sita Sharma')
+    page.get_by_role('button', name='Adopt signature').click()
+    page.get_by_role('img', name='Your initials').first.wait_for()               # typed for her from her name
+    page.get_by_role('checkbox', name='I have read the policy').click()
+    page.get_by_role('combobox', name='Shirt size').select_option('M')
+    page.screenshot(path=str(Path(os.environ.get('E2E_SHOTS', '/tmp')) / 'esign-signing.png'))
+    assert page.evaluate(FITS), 'the dialog must fit the window; only its panels scroll'
+    _finish(page)
+    s = SignatureRequest.objects.get(pk=rid).signers.get()
+    assert s.status == 'signed' and s.initials_file_id is not None
+    assert s.field_values == [None, None, None, 'true', 'M']
+    assert errors == []
+
+
+def test_hr_sends_a_voided_document_again(new_page, setup):
+    base, client, hr, sita, demo = setup
+    rid = _send(client, hr, demo['sita'], [BOX])
+    r = client.post(f'/api/v1/esign/requests/{rid}/void', {'reason': 'Wrong date'}, content_type='application/json',
+                    **bearer(hr.token))
+    assert r.status_code == 200
+    page = new_page()
+    _sign_in(page, base, hr.email)
+    page.goto(f'{base}/employees/signatures')
+    page.get_by_role('cell', name='Browser agreement').first.click()
+    page.get_by_role('button', name='Send again').click()
+    page.get_by_role('dialog', name='Edit draft').wait_for()
+    page.get_by_text('New fields go to').wait_for()                   # opened at "Place fields", fields kept
+    page.wait_for_selector('[data-box]', timeout=15000)
+    page.get_by_role('button', name='Next').click()
+    page.get_by_role('button', name='Send', exact=True).click()
+    page.get_by_role('dialog', name='Edit draft').wait_for(state='detached', timeout=30000)
+    assert SignatureRequest.objects.filter(title='Browser agreement', status='sent').count() == 1
+    assert SignatureRequest.objects.get(pk=rid).status == 'voided'

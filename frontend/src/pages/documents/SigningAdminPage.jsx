@@ -1,49 +1,39 @@
 import {
-  ActionIcon,
   Alert,
   Badge,
   Button,
   Divider,
   Drawer,
-  Grid,
   Group,
   Modal,
-  MultiSelect,
   Paper,
   Progress,
-  Radio,
   ScrollArea,
   SegmentedControl,
   Stack,
-  Switch,
   Table,
   Text,
   Textarea,
-  TextInput,
   Timeline,
 } from '@mantine/core';
 import {
-  IconArrowDown,
-  IconArrowUp,
   IconBell,
   IconCircleCheck,
   IconDownload,
   IconFileText,
+  IconLink,
+  IconRepeat,
   IconSend,
   IconShieldCheck,
   IconSignature,
-  IconTrash,
   IconX,
 } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
-import { employees as empApi } from '../../api';
-import { esign, SIGNER_COLORS, SIGNER_STATUS, STATUS } from '../../api/esign';
+import { useState } from 'react';
+import { esign, SIGNER_STATUS, STATUS } from '../../api/esign';
 import { nptDateOf } from '../../api/documents';
-import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
-import { FileUpload } from '../../components/FileUpload';
 import { SectionTitle } from '../../components/PageHeader';
-import { EditableBox, PdfPages } from '../../components/esign/PdfPages';
+import { SendWizard } from '../../components/esign/SendWizard';
 import { fmtDate, fmtTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -159,8 +149,9 @@ export default function SigningAdminPage() {
         </Paper>
       )}
       {editing ? (
-        <RequestEditor
+        <SendWizard
           draft={editing.id ? editing : null}
+          startStep={editing.again ? 2 : 0}
           onClose={() => setEditing(null)}
           onSaved={async (r) => {
             setEditing(null);
@@ -175,401 +166,12 @@ export default function SigningAdminPage() {
         id={openId}
         onClose={() => setOpenId(null)}
         onChanged={q.reload}
-        onEdit={(r) => {
+        onEdit={(r, again = false) => {
           setOpenId(null);
-          setEditing(r);
+          setEditing({ ...r, again });
         }}
       />
     </Stack>
-  );
-}
-
-const FIELD = {
-  signature: { label: 'Signature', w: 0.3, h: 0.08 },
-  name: { label: 'Name', w: 0.28, h: 0.03 },
-  date: { label: 'Date', w: 0.18, h: 0.03 },
-  text: { label: 'Text', w: 0.28, h: 0.03 },
-};
-
-/**
- * Upload, signers and boxes; save as a draft or send.
- * Two modes: 'together' (one document, several people sign the same copy) and 'each' (the same PDF to many employees,
- * each signing their own copy, optionally countersigned by one person on every copy).
- */
-function RequestEditor({ draft, onClose, onSaved }) {
-  const [mode, setMode] = useState('together');
-  const [file, setFile] = useState(null);
-  const [title, setTitle] = useState(draft?.title ?? '');
-  const [message, setMessage] = useState(draft?.message ?? '');
-  const [dueOn, setDueOn] = useState(draft?.dueOn ?? '');
-  const [sequential, setSequential] = useState(draft?.sequential ?? false);
-  // 'together': real people. 'each': [{each: true}, optional countersigner].
-  const [signers, setSigners] = useState(
-    draft?.signers.map((s) => ({ employeeId: s.employeeId, name: s.name, placements: s.placements })) ?? [],
-  );
-  const [eachRole, setEachRole] = useState({ each: true, name: 'Each employee', placements: [] });
-  const [recipients, setRecipients] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [active, setActive] = useState(0);
-  const [field, setField] = useState('signature');
-  const [textLabel, setTextLabel] = useState('');
-  const [textRequired, setTextRequired] = useState(true);
-  const [selected, setSelected] = useState(null); // [roleIndex, boxIndex]
-  const [picker, setPicker] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    empApi
-      .list({ status: 'active' })
-      .then((r) => setEmployees(r.employees))
-      .catch(() => setEmployees([]));
-  }, []);
-
-  const each = mode === 'each';
-  // The rows boxes belong to, in order.
-  const roles = each ? [eachRole, ...signers.slice(0, 1)] : signers;
-  const setRole = (i, fn) => {
-    if (each && i === 0) setEachRole((r) => fn(r));
-    else setSigners((xs) => xs.map((s, j) => (j === (each ? i - 1 : i) ? fn(s) : s)));
-  };
-
-  const pdfUrl = draft ? esign.originalUrl(draft.id) : file ? esign.uploadUrl(file.id) : null;
-
-  const addSigner = (id, emp) => {
-    if (!id) return;
-    setPicker(null);
-    if (signers.some((s) => s.employeeId === id)) return toast.err(new Error('Already added.'));
-    const name = emp?.name_en ?? 'Signer';
-    if (each) {
-      setSigners([{ employeeId: id, name, placements: [] }]);
-      setActive(1);
-    } else {
-      setSigners((xs) => [...xs, { employeeId: id, name, placements: [] }]);
-      setActive(signers.length);
-    }
-  };
-
-  const move = (i, d) =>
-    setSigners((xs) => {
-      const ys = [...xs];
-      [ys[i], ys[i + d]] = [ys[i + d], ys[i]];
-      return ys;
-    });
-
-  const place = (page, fx, fy) => {
-    if (!roles[active]) return toast.err(new Error('Add a signer first, then click where they sign.'));
-    if (field === 'text' && !textLabel.trim()) return toast.err(new Error('Give the text field a label first, e.g. "Employee ID".'));
-    if (roles[active].placements.length >= 10) return toast.err(new Error('A signer can have at most 10 fields.'));
-    const { w, h } = FIELD[field];
-    const box = { page, kind: field, x: Math.min(Math.max(fx - w / 2, 0), 1 - w), y: Math.min(Math.max(fy - h / 2, 0), 1 - h), w, h };
-    if (field === 'text') Object.assign(box, { label: textLabel.trim(), required: textRequired });
-    setRole(active, (s) => ({ ...s, placements: [...s.placements, box] }));
-    setSelected([active, roles[active].placements.length]);
-  };
-
-  const removeBox = (ri, bi) => {
-    setRole(ri, (s) => ({ ...s, placements: s.placements.filter((_, j) => j !== bi) }));
-    setSelected(null);
-  };
-  const changeBox = (ri, bi, box) => setRole(ri, (s) => ({ ...s, placements: s.placements.map((b, j) => (j === bi ? box : b)) }));
-  const boxLabel = (s, b) => `${s.name}: ${b.kind === 'text' ? b.label || 'Text' : FIELD[b.kind ?? 'signature'].label}`;
-
-  const save = async (send) => {
-    setBusy(true);
-    try {
-      if (each) {
-        const counter = signers[0];
-        const r = await esign.bulk({
-          fileId: file?.id,
-          title: title.trim(),
-          message: message.trim() || null,
-          dueOn: dueOn || null,
-          employeeIds: recipients,
-          placements: eachRole.placements,
-          countersigner: counter ? { employeeId: counter.employeeId, placements: counter.placements } : null,
-          send,
-        });
-        toast.ok(
-          `${r.created} cop${r.created === 1 ? 'y' : 'ies'} ${send ? 'sent' : 'saved as drafts'}` +
-            (r.skipped.length ? `; ${r.skipped.length} skipped (no sign-in or left the company).` : '.'),
-        );
-        onSaved({ batchId: r.batchId });
-        return;
-      }
-      const body = {
-        title: title.trim(),
-        message: message.trim() || null,
-        sequential,
-        dueOn: dueOn || null,
-        send,
-        signers: signers.map((s) => ({ employeeId: s.employeeId, placements: s.placements })),
-      };
-      const r = draft ? await esign.update(draft.id, body) : await esign.create({ ...body, fileId: file?.id });
-      toast.ok(send ? `${body.title} sent for signing.` : 'Draft saved.');
-      onSaved(r.request);
-    } catch (e) {
-      toast.err(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const hasSig = (s) => s.placements.some((b) => (b.kind ?? 'signature') === 'signature');
-  const ready = title.trim() && (draft || file) && (each ? recipients.length > 0 : signers.length > 0);
-  const allPlaced = roles.length > 0 && roles.every(hasSig);
-  const empOptions = employees.map((e) => ({ value: e.id, label: `${e.name_en} (${e.emp_code})` }));
-
-  return (
-    <Modal
-      opened
-      onClose={busy ? () => undefined : onClose}
-      fullScreen
-      title={<Text fw={700}>{draft ? 'Edit draft' : 'Send a document for signing'}</Text>}
-    >
-      <Grid gutter="lg">
-        <Grid.Col span={{ base: 12, md: 4 }}>
-          <Stack gap="sm">
-            {!draft ? (
-              <>
-                <SegmentedControl
-                  fullWidth
-                  value={mode}
-                  onChange={(m) => {
-                    setMode(m);
-                    setSigners([]);
-                    setEachRole((r) => ({ ...r, placements: [] }));
-                    setActive(0);
-                  }}
-                  data={[
-                    { value: 'together', label: 'Signed together' },
-                    { value: 'each', label: 'Each signs own copy' },
-                  ]}
-                />
-                <Text size="xs" c="dimmed">
-                  {each
-                    ? 'The same PDF goes to every employee you choose; each signs their own copy (e.g. a policy or NDA). Optionally one person countersigns every copy.'
-                    : 'One copy that several people sign, e.g. an agreement signed by the employee, their manager and HR.'}
-                </Text>
-                <div>
-                  <Text size="sm" fw={500} mb={4}>
-                    PDF to sign
-                  </Text>
-                  <FileUpload
-                    purpose="signature_document"
-                    accept="application/pdf"
-                    value={file}
-                    onChange={setFile}
-                    label="Upload PDF (max 4 MB)"
-                  />
-                </div>
-              </>
-            ) : null}
-            <TextInput
-              label="Title"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.currentTarget.value)}
-              maxLength={200}
-              placeholder="Employment agreement"
-            />
-            <Textarea
-              label="Message to signers"
-              value={message}
-              onChange={(e) => setMessage(e.currentTarget.value)}
-              maxLength={2000}
-              autosize
-              minRows={2}
-            />
-            <TextInput label="Due date" type="date" value={dueOn} onChange={(e) => setDueOn(e.currentTarget.value)} />
-
-            {each ? (
-              <>
-                <MultiSelect
-                  label={`Employees (${recipients.length})`}
-                  searchable
-                  clearable
-                  data={empOptions}
-                  value={recipients}
-                  onChange={setRecipients}
-                  placeholder="Search by name or code"
-                  maxDropdownHeight={260}
-                  hidePickedOptions
-                />
-                <Group gap="xs">
-                  <Button size="compact-xs" variant="light" onClick={() => setRecipients(employees.map((e) => e.id))}>
-                    All active employees ({employees.length})
-                  </Button>
-                  {recipients.length ? (
-                    <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setRecipients([])}>
-                      Clear
-                    </Button>
-                  ) : null}
-                </Group>
-              </>
-            ) : (
-              <Switch
-                checked={sequential}
-                onChange={(e) => setSequential(e.currentTarget.checked)}
-                label="Sign in order"
-                description="Each signer is asked only after the one before has signed."
-              />
-            )}
-
-            <Divider label={each ? 'Who signs each copy' : 'Signers'} labelPosition="left" />
-            <Radio.Group value={String(active)} onChange={(v) => setActive(Number(v))}>
-              <Stack gap={6}>
-                {roles.map((s, i) => (
-                  <Paper
-                    key={s.employeeId ?? 'each'}
-                    withBorder
-                    p={8}
-                    radius="md"
-                    style={{ borderLeft: `4px solid ${SIGNER_COLORS[i % SIGNER_COLORS.length]}` }}
-                  >
-                    <Group justify="space-between" wrap="nowrap" gap={4}>
-                      <Radio
-                        value={String(i)}
-                        label={
-                          each ? (s.each ? `1. ${s.name}` : `2. ${s.name} (countersigns)`) : `${sequential ? `${i + 1}. ` : ''}${s.name}`
-                        }
-                      />
-                      <Group gap={2} wrap="nowrap">
-                        <Badge size="xs" variant="light" color={hasSig(s) ? 'green' : 'orange'}>
-                          {s.placements.length ? `${s.placements.length} field${s.placements.length > 1 ? 's' : ''}` : 'no box'}
-                        </Badge>
-                        {!each ? (
-                          <>
-                            <ActionIcon
-                              size="sm"
-                              variant="subtle"
-                              color="gray"
-                              disabled={i === 0}
-                              onClick={() => move(i, -1)}
-                              aria-label="Move up"
-                            >
-                              <IconArrowUp size={14} />
-                            </ActionIcon>
-                            <ActionIcon
-                              size="sm"
-                              variant="subtle"
-                              color="gray"
-                              disabled={i === signers.length - 1}
-                              onClick={() => move(i, 1)}
-                              aria-label="Move down"
-                            >
-                              <IconArrowDown size={14} />
-                            </ActionIcon>
-                          </>
-                        ) : null}
-                        {!s.each ? (
-                          <ActionIcon
-                            size="sm"
-                            variant="subtle"
-                            color="red"
-                            aria-label="Remove signer"
-                            onClick={() => {
-                              setSigners((xs) => xs.filter((x) => x.employeeId !== s.employeeId));
-                              setActive(0);
-                            }}
-                          >
-                            <IconTrash size={14} />
-                          </ActionIcon>
-                        ) : null}
-                      </Group>
-                    </Group>
-                  </Paper>
-                ))}
-              </Stack>
-            </Radio.Group>
-            {each ? (
-              signers.length ? null : (
-                <EmployeePicker label="Countersigner (optional)" value={picker} onChange={addSigner} />
-              )
-            ) : (
-              <EmployeePicker label="Add a signer" value={picker} onChange={addSigner} />
-            )}
-
-            <Divider label="Place fields" labelPosition="left" />
-            <SegmentedControl
-              size="xs"
-              value={field}
-              onChange={setField}
-              data={Object.entries(FIELD).map(([value, f]) => ({ value, label: f.label }))}
-            />
-            {field === 'text' ? (
-              <Group gap="xs" align="flex-end" wrap="nowrap">
-                <TextInput
-                  size="xs"
-                  label="Field label"
-                  placeholder="Employee ID, Address, PAN…"
-                  value={textLabel}
-                  onChange={(e) => setTextLabel(e.currentTarget.value)}
-                  maxLength={60}
-                  style={{ flex: 1 }}
-                />
-                <Switch
-                  size="xs"
-                  label="Required"
-                  checked={textRequired}
-                  onChange={(e) => setTextRequired(e.currentTarget.checked)}
-                  mb={6}
-                />
-              </Group>
-            ) : null}
-            <Alert variant="light" color="blue" p="xs">
-              <Text size="xs">
-                Pick who the field is for, choose a field type, then click on the document. Drag a box to move it and pull its corner to
-                resize; × removes it. Name and date are pre-filled for the signer and can be edited; text fields are typed by the signer.
-                Everyone needs at least one signature box.
-              </Text>
-            </Alert>
-            <Group justify="flex-end" mt="sm">
-              <Button variant="default" onClick={() => save(false)} loading={busy} disabled={!ready}>
-                Save draft
-              </Button>
-              <Button leftSection={<IconSend {...ICON} />} onClick={() => save(true)} loading={busy} disabled={!ready || !allPlaced}>
-                {each ? `Send ${recipients.length || ''} cop${recipients.length === 1 ? 'y' : 'ies'}` : 'Send'}
-              </Button>
-            </Group>
-          </Stack>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 8 }}>
-          {pdfUrl ? (
-            <PdfPages
-              url={pdfUrl}
-              onPageClick={place}
-              overlay={(page) =>
-                roles.flatMap((s, si) =>
-                  s.placements.map((b, bi) =>
-                    b.page === page ? (
-                      <EditableBox
-                        key={`${si}-${bi}`}
-                        box={b}
-                        color={SIGNER_COLORS[si % SIGNER_COLORS.length]}
-                        label={boxLabel(s, b)}
-                        selected={selected?.[0] === si && selected?.[1] === bi}
-                        onSelect={() => {
-                          setActive(si);
-                          setSelected([si, bi]);
-                        }}
-                        onChange={(nb) => changeBox(si, bi, nb)}
-                        onRemove={() => removeBox(si, bi)}
-                      />
-                    ) : null,
-                  ),
-                )
-              }
-            />
-          ) : (
-            <EmptyState
-              icon={<IconFileText size={28} stroke={1.4} />}
-              title="Upload a PDF"
-              hint="Its pages appear here so you can place the signature boxes."
-            />
-          )}
-        </Grid.Col>
-      </Grid>
-    </Modal>
   );
 }
 
@@ -661,6 +263,21 @@ function RequestDrawer({ id, onClose, onChanged, onEdit }) {
               <Button
                 size="xs"
                 variant="default"
+                leftSection={<IconLink {...ICON} />}
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(`${window.location.origin}/me/profile/sign?doc=${r.id}`)
+                    .then(() => toast.ok('Signing link copied. Signers open it after signing in.'))
+                    .catch(() => toast.err(new Error('Could not copy the link.')))
+                }
+              >
+                Copy signing link
+              </Button>
+            ) : null}
+            {r.status === 'sent' ? (
+              <Button
+                size="xs"
+                variant="default"
                 leftSection={<IconBell {...ICON} />}
                 loading={busy === 'remind'}
                 onClick={() => act('remind', () => esign.remind(r.id), 'Reminder sent.')}
@@ -671,6 +288,32 @@ function RequestDrawer({ id, onClose, onChanged, onEdit }) {
             {r.status === 'draft' || r.status === 'sent' ? (
               <Button size="xs" variant="subtle" color="red" leftSection={<IconX {...ICON} />} onClick={() => setVoiding(true)}>
                 Void
+              </Button>
+            ) : null}
+            {['completed', 'declined', 'voided'].includes(r.status) ? (
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<IconRepeat {...ICON} />}
+                loading={busy === 'again'}
+                onClick={async () => {
+                  setBusy('again');
+                  try {
+                    const res = await esign.sendAgain(r.id);
+                    toast.ok(
+                      'A new draft with the same PDF, people and fields. Check it and send.' +
+                        (res.skipped.length ? ` Left out: ${res.skipped.join('; ')}` : ''),
+                    );
+                    await onChanged();
+                    onEdit(res.request, true);
+                  } catch (e) {
+                    toast.err(e);
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+              >
+                Send again
               </Button>
             ) : null}
             {r.status === 'completed' ? (
@@ -768,7 +411,7 @@ function eventText(e) {
     case 'created':
       return `${who} created the request`;
     case 'updated':
-      return `${who} edited the draft`;
+      return e.detail?.copiedFrom ? `${who} made this copy to be signed again` : `${who} edited the draft`;
     case 'sent':
       return `${who} sent it for signing`;
     case 'viewed':

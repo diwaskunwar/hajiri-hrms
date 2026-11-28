@@ -8,6 +8,7 @@ export const esign = {
   create: (b) => post('/esign/requests', b),
   update: (id, b) => put(`/esign/requests/${id}`, b),
   send: (id) => post(`/esign/requests/${id}/send`),
+  sendAgain: (id) => post(`/esign/requests/${id}/send-again`),
   remind: (id) => post(`/esign/requests/${id}/remind`),
   void: (id, reason) => post(`/esign/requests/${id}/void`, { reason }),
   events: (id) => get(`/esign/requests/${id}/events`),

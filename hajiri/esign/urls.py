@@ -16,6 +16,7 @@ urlpatterns = [
     path(f'{P}/batches/<str:batch_id>/void', api.BatchVoidView.as_view(), name='api_esign_batch_void'),
     path(f'{P}/requests/<str:id>', api.RequestView.as_view(), name='api_esign_request'),
     path(f'{P}/requests/<str:id>/send', api.SendView.as_view(), name='api_esign_send'),
+    path(f'{P}/requests/<str:id>/send-again', api.SendAgainView.as_view(), name='api_esign_send_again'),
     path(f'{P}/requests/<str:id>/remind', api.RemindView.as_view(), name='api_esign_remind'),
     path(f'{P}/requests/<str:id>/void', api.VoidView.as_view(), name='api_esign_void'),
     path(f'{P}/requests/<str:id>/events', api.EventsView.as_view(), name='api_esign_events'),

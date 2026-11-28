@@ -763,3 +763,50 @@ html[data-motion='off'] .hj-today-bar span { animation: none; }
 .hj-today { padding: 18px 26px 22px; }
 .hj-card-group + .hj-card-group { margin-top: 20px; }
 @media (max-width: 36em) { .hj-overview { gap: 20px; } .hj-ov-row { gap: 16px; } .hj-stat { padding: 16px; } }
+
+/* ---------------------------------------------------------------- e-signatures: send wizard, field editor, signing */
+/* Full-screen dialogs that fit the window: header, steps, the work area (its panels scroll), footer. */
+.mantine-Modal-content.hj-sw-content { display: flex; flex-direction: column; height: 100dvh; max-height: 100dvh; overflow: hidden; }
+.hj-sw-fit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mantine-Modal-body.hj-sw-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 4px; overflow: hidden; }
+.hj-sw-steps { flex: none; max-width: 920px; width: 100%; margin: 0 auto; }
+.hj-sw-main { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.hj-sw-main > .hj-fe, .mantine-Modal-body > .hj-sd { flex: 1; min-height: 0; }
+.hj-sw-narrow { max-width: 560px; margin: 8px auto; padding: 0 2px 16px; }
+.hj-sw-foot { flex: none; border-top: 1px solid var(--hj-line-soft); padding-top: 12px; }
+
+.hj-fe { display: grid; grid-template-columns: 230px minmax(0, 1fr) 270px; grid-template-rows: minmax(0, 1fr); gap: 12px; min-height: 0; }
+.hj-fe-side, .hj-fe-doc { min-height: 0; }
+.hj-fe-side { border: 1px solid var(--hj-line-soft); border-radius: 12px; background: var(--mantine-color-body); }
+.hj-fe-doc { background: var(--hj-line-soft); border-radius: 12px; }
+
+.hj-fe-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; display: inline-block; }
+.hj-fe-role {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--hj-line-soft); transition: background 120ms, border-color 120ms;
+}
+.hj-fe-role:hover { background: color-mix(in srgb, var(--c) 8%, transparent); }
+.hj-fe-role[data-active] { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.hj-fe-type {
+  display: flex; align-items: center; gap: 6px; padding: 7px 8px; border-radius: 8px; font-size: 13px; font-weight: 500;
+  border: 1px solid var(--hj-line-soft); cursor: grab; user-select: none; transition: background 120ms, border-color 120ms;
+}
+.hj-fe-type:hover { border-color: var(--c); }
+.hj-fe-type[data-active] { border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); }
+.hj-fe-item { display: flex; gap: 6px; width: 100%; padding: 2px 4px; border-radius: 6px; }
+.hj-fe-item:hover { background: var(--hj-line-soft); }
+
+.hj-sd { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: minmax(0, 1fr); gap: 12px; min-height: 0; }
+.hj-sd-doc, .hj-sd-side { min-height: 0; }
+.hj-sd-doc { background: var(--hj-line-soft); border-radius: 12px; }
+
+/* Narrow screens: the editor's panels stack above the document; signing puts the walk-through on top. */
+@media (max-width: 900px) {
+  .hj-fe { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .hj-fe > .hj-fe-side:first-child, .hj-fe > .hj-fe-side[data-open]:last-child { height: auto; }
+  .hj-fe > .hj-fe-side:last-child { display: none; }
+  .hj-fe > .hj-fe-side[data-open]:last-child { display: block; max-height: 34dvh; height: auto; }
+  .hj-fe > .hj-fe-side:first-child { max-height: 34dvh; height: auto; }
+  .hj-sd { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .hj-sd-side { order: -1; max-height: 38dvh; }
+}

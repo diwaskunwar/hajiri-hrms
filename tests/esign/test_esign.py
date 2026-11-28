@@ -91,10 +91,12 @@ def _create(client, people, demo, *, sequential=True, send=True, data=None):
     return r.json()['request']
 
 
-def _sign(client, who, request_id, password=PW, values=None):
+def _sign(client, who, request_id, password=PW, values=None, initials=None):
     body = {'signature': _signature_png(), 'consent': True, 'password': password}
     if values is not None:
         body['values'] = values
+    if initials is not None:
+        body['initials'] = initials
     return _api(client, 'post', f'/esign/requests/{request_id}/sign', who, body)
 
 
@@ -306,3 +308,81 @@ def test_saved_signature_is_per_person_and_private(client, people, demo):
     assert bad.status_code == 400
     assert _api(client, 'delete', '/esign/my-signature', people['sita']).json()['signature'] is None
     assert not SavedSignature.objects.filter(user_id=people['sita'].user_id).exists()
+
+
+def test_every_field_type_with_initials_on_every_page(client, people, demo):
+    """Initials on both pages, two signature boxes, and every kind of field: one digital signature per signer, the
+    rest drawn into the pages; numbers, emails, dropdowns and ticks are checked."""
+    file_id = _upload(client, people['hr'], _sample_pdf(2))
+    f = lambda **kw: {'x': 0.1, 'y': 0.1, 'w': 0.3, 'h': 0.03, 'page': 0, **kw}  # noqa: E731
+    placements = [
+        BOX, {**BOX, 'page': 0},                                              # 0, 1 signatures
+        f(kind='initials', y=0.9, w=0.08, h=0.04), f(kind='initials', page=1, y=0.9, w=0.08, h=0.04),   # 2, 3
+        f(kind='email', y=0.2),                                               # 4
+        f(kind='number', label='Salary', y=0.25),                             # 5
+        f(kind='checkbox', label='I have read the policy', y=0.3, w=0.03, h=0.02),   # 6
+        f(kind='select', label='Shirt size', options=['S', 'M', 'L'], y=0.35),       # 7
+        f(kind='checkbox', label='Newsletter', required=False, y=0.4, w=0.03, h=0.02),  # 8
+    ]
+    r = _api(client, 'post', '/esign/requests', people['hr'], {
+        'fileId': file_id, 'title': 'All fields', 'send': True,
+        'signers': [{'employeeId': demo['sita'], 'placements': placements}]})
+    assert r.status_code == 201, r.content
+    rid = r.json()['request']['id']
+    good = [{'index': 4, 'value': 'sita@example.com'}, {'index': 5, 'value': '45,000'},
+            {'index': 6, 'value': 'true'}, {'index': 7, 'value': 'M'}, {'index': 8, 'value': ''}]
+
+    def with_(i, v):
+        return [x if x['index'] != i else {'index': i, 'value': v} for x in good]
+
+    assert 'initials' in _sign(client, people['sita'], rid, values=good).json()['error'].lower()   # none sent
+    ini = _signature_png()
+    for bad, word in ((with_(5, 'lots'), 'number'), (with_(4, 'not-an-email'), 'email'),
+                      (with_(7, 'XL'), 'Shirt size'), (with_(6, ''), 'I have read the policy')):
+        res = _sign(client, people['sita'], rid, values=bad, initials=ini)
+        assert res.status_code == 400 and word in res.json()['error'], (word, res.content)
+
+    r = _sign(client, people['sita'], rid, values=good, initials=ini)
+    assert r.status_code == 200 and r.json()['request']['status'] == 'completed', r.content
+    signer = SignatureRequest.objects.get(pk=rid).signers.get()
+    assert signer.initials_file_id is not None
+    assert signer.field_values == [None, None, None, None, 'sita@example.com', '45,000', 'true', 'M', None]
+    data = _api(client, 'get', f'/esign/requests/{rid}/signed', people['hr']).content
+    report = esign_pdf.signature_report(data)
+    assert len(report) == 1 and report[0]['intact']          # one digital signature for Sita, however many boxes
+
+
+def test_field_settings_are_checked_when_sending(client, people, demo):
+    file_id = _upload(client, people['hr'], _sample_pdf())
+    bad = {'page': 0, 'kind': 'select', 'label': 'Size', 'options': ['Only one'], 'x': 0.1, 'y': 0.1, 'w': 0.2, 'h': 0.03}
+    r = _api(client, 'post', '/esign/requests', people['hr'], {
+        'fileId': file_id, 'title': 'x', 'signers': [{'employeeId': demo['sita'], 'placements': [BOX, bad]}]})
+    assert r.status_code == 400
+    many = [{**BOX, 'kind': 'initials', 'w': 0.05, 'h': 0.03}] * 150 + [BOX]       # long contracts: many boxes fit
+    r = _api(client, 'post', '/esign/requests', people['hr'], {
+        'fileId': file_id, 'title': 'Long', 'signers': [{'employeeId': demo['sita'], 'placements': many}]})
+    assert r.status_code == 201, r.content
+
+
+def test_send_again_makes_a_fresh_draft_from_a_finished_document(client, people, demo):
+    file_id = _upload(client, people['hr'], _sample_pdf())
+    fields = [BOX, {'page': 0, 'kind': 'text', 'label': 'Employee ID', 'x': 0.1, 'y': 0.2, 'w': 0.3, 'h': 0.03}]
+    r = _api(client, 'post', '/esign/requests', people['hr'], {
+        'fileId': file_id, 'title': 'Offer letter', 'message': 'Please sign', 'send': True, 'sequential': True,
+        'signers': [{'employeeId': demo['sita'], 'placements': fields}, {'employeeId': demo['ram'], 'placements': [BOX]}]})
+    rid = r.json()['request']['id']
+    # Still out for signing: it cannot be copied yet; only HR may copy.
+    assert _api(client, 'post', f'/esign/requests/{rid}/send-again', people['hr']).status_code == 409
+    assert _api(client, 'post', f'/esign/requests/{rid}/void', people['hr'], {'reason': 'Wrong salary'}).status_code == 200
+    assert _api(client, 'post', f'/esign/requests/{rid}/send-again', people['sita']).status_code in (403, 404)
+
+    r = _api(client, 'post', f'/esign/requests/{rid}/send-again', people['hr'])
+    assert r.status_code == 201, r.content
+    new = r.json()['request']
+    assert new['id'] != rid and new['status'] == 'draft' and new['title'] == 'Offer letter' and new['sequential']
+    assert [s['employeeId'] for s in new['signers']] == [demo['sita'], demo['ram']]
+    assert new['signers'][0]['placements'][1]['label'] == 'Employee ID'
+    old, copy = SignatureRequest.objects.get(pk=rid), SignatureRequest.objects.get(pk=new['id'])
+    assert old.status == 'voided'                                        # the old one stays as it was
+    assert copy.original_file_id != old.original_file_id and copy.original_sha256 == old.original_sha256
+    assert _api(client, 'post', f"/esign/requests/{new['id']}/send", people['hr']).json()['request']['status'] == 'sent'
