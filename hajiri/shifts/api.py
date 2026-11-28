@@ -10,6 +10,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from hajiri.core.api import IsSignedIn
 
@@ -267,3 +268,12 @@ class RosterViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['post'])
     def publish(self, request):
         return Response(services.publish_roster(request.user, request.data))
+
+
+class GraceForAllView(APIView):
+    """PUT /api/v1/shifts/grace-all {graceInMin, graceOutMin}: the same grace on every shift of the company."""
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(operation_id='shifts_grace_all', request=dict, responses=dict)
+    def put(self, request):
+        return Response(services.grace_for_all(request.user, request.data if isinstance(request.data, dict) else {}))

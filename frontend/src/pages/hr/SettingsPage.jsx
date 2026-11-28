@@ -500,6 +500,20 @@ export default function SettingsPage() {
                 },
                 { key: 'escalationHours', label: 'Escalate to HR after', type: 'number', suffix: ' h' },
                 { key: 'digestTime', label: 'Manager digest time', type: 'text', hint: 'HH:MM. Daily summary sent to managers.' },
+                {
+                  key: 'clockInReminderMin',
+                  label: 'Remind to clock in after',
+                  type: 'number',
+                  hint: 'Minutes after a shift starts with no clock-in. 0 turns it off.',
+                  suffix: ' min',
+                },
+                {
+                  key: 'clockOutReminderMin',
+                  label: 'Remind to clock out after',
+                  type: 'number',
+                  hint: 'Minutes after a shift ends with no clock-out. 0 turns it off.',
+                  suffix: ' min',
+                },
               ]}
             />
           ) : null}

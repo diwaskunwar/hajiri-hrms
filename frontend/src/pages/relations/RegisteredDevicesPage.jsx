@@ -33,7 +33,7 @@ export default function RegisteredDevicesPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Clock-in devices"
+        title="Approved phones"
         subtitle="Stop clock-ins from someone else's phone: when this is on, the website and app accept clock-ins only from devices you approved for that person. Device terminals are not affected."
       />
       <Paper withBorder p="md">

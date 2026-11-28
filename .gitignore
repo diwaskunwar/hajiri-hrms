@@ -28,3 +28,24 @@ logs/
 Thumbs.db
 .vscode/
 .idea/
+# a settings file saved without its dot
+/env
+
+# Claude Code notes and settings stay local
+.claude/
+# test and tool output
+frontend/coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+graphify-out/
+.ruff_cache/
+.mypy_cache/
+
+# Vercel CLI link (local project ids)
+.vercel/
+.vercel
+.env*
+
+# Deploy notes with hosts, logins and live addresses stay local
+deploy/*.md

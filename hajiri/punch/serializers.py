@@ -50,6 +50,8 @@ class PunchIn(GeoIn):
     selfie = photo_field()
     source = serializers.ChoiceField(('mobile', 'web'))
     reason = serializers.CharField(max_length=300, required=False, allow_blank=True, trim_whitespace=False)
+    # Saved on the phone while there was no signal and sent later: the phone's time is used (see services.punch).
+    offline = serializers.BooleanField(required=False, default=False)
 
 
 class RangeIn(serializers.Serializer):

@@ -80,7 +80,7 @@ export default function StructuresPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Salary structures"
+        title="Salary templates"
         subtitle="Components are the building blocks of a payslip, each with an optional formula. Structures bundle components; a structure version freezes once it is assigned to someone."
       />
       <Tabs defaultValue="components">

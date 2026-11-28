@@ -390,7 +390,7 @@ const TEMPLATES = {
     kind: 'survey',
     recurrence: 'monthly',
     questions: [
-      { kind: 'enps', prompt: 'How likely are you to recommend CoreValley as a place to work?', options: [], required: true },
+      { kind: 'enps', prompt: 'How likely are you to recommend this company as a place to work?', options: [], required: true },
       { kind: 'rating', prompt: 'I have what I need to do my job well.', options: [], required: true },
       { kind: 'rating', prompt: 'My manager supports my growth.', options: [], required: true },
       { kind: 'text', prompt: 'What is one thing we could do better?', options: [], required: false },

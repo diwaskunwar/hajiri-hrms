@@ -1,6 +1,7 @@
 """Request bodies of the contractor payments API (strict: unknown keys are refused)."""
 from __future__ import annotations
 
+from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from hajiri.core.validation import IsoDateField, MoneyField
@@ -24,6 +25,7 @@ def _quantity(**kw) -> serializers.RegexField:
                                   **kw)
 
 
+@extend_schema_serializer(component_name='ContractorRateIn')
 class RateIn(_Strict):
     contractorId = nullish(serializers.UUIDField)
     workerCategoryId = nullish(serializers.UUIDField)
@@ -87,6 +89,7 @@ class DecideIn(_Strict):
     reason = nullish_text(500)
 
 
+@extend_schema_serializer(component_name='ContractorPaymentCancelIn')
 class CancelIn(_Strict):
     reason = nullish_text(500)
 

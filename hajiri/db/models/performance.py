@@ -383,6 +383,8 @@ class PerfKpi(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='perf_kpis')
     designation = models.TextField(blank=True, null=True)
+    # The KPI library per job family (0047_talent).
+    family = models.ForeignKey('JobFamily', models.DO_NOTHING, related_name='kpis', blank=True, null=True)
     title = models.TextField()
     description = models.TextField(blank=True, null=True)
     measure = models.TextField(choices=Measure, db_default='number')
@@ -520,6 +522,8 @@ class PerfReview(models.Model):
     acknowledged_at = models.DateTimeField(blank=True, null=True)
     employee_comment = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # Potential for the 9-box (0047_talent): 1 low, 2 medium, 3 high; set by HR in calibration.
+    potential = models.SmallIntegerField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

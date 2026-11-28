@@ -1,46 +1,26 @@
-import { Group, Text, useComputedColorScheme } from '@mantine/core';
+import { Group, Text } from '@mantine/core';
 
-/** CoreValley logo with the internal product name, as used across the company's own tools. */
+import { APP_NAME, LOGO_SRC, ORG_NAME } from '../brand.js';
+
+/** The Hajiri mark with the organisation name, and the product name as a chip. */
 export function Brand({ height = 22, product = true }) {
-  const scheme = useComputedColorScheme('light');
-  const markW = Math.round(height * (37 / 26));
-  const wordW = Math.round(height * (137 / 25) * 0.86);
   return (
-    <Group gap={8} wrap="nowrap" align="center" aria-label="CoreValley Hajiri">
-      <Group gap={0} wrap="nowrap" align="center">
-        <img
-          src="/brand/cv-brandmark.svg"
-          alt="CoreValley"
-          width={markW}
-          height={height}
-          style={{ marginRight: -height * 0.24, display: 'block' }}
-        />
-        <img
-          src={scheme === 'dark' ? '/brand/cv-wordmark-green.svg' : '/brand/cv-wordmark-carbon.svg'}
-          alt=""
-          aria-hidden
-          width={wordW}
-          height={height * 0.86}
-          style={{ display: 'block' }}
-        />
+    <Group gap={8} wrap="nowrap" align="center" aria-label={`${ORG_NAME} ${APP_NAME}`}>
+      <Group gap={6} wrap="nowrap" align="center">
+        <img src={LOGO_SRC} alt="" aria-hidden width={height} height={height} style={{ display: 'block', borderRadius: height * 0.22 }} />
+        <Text component="span" fz={height * 0.72} fw={700} lh={1} style={{ letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
+          {ORG_NAME}
+        </Text>
       </Group>
       {product ? (
         <Text
           component="span"
-          className="mono"
+          className="mono hj-brand-chip"
           fz={Math.max(10, height * 0.46)}
           fw={600}
-          c="var(--hj-hydro)"
-          style={{
-            letterSpacing: '0.06em',
-            border: '1px solid var(--hj-line)',
-            borderRadius: 4,
-            padding: '1px 6px',
-            lineHeight: 1.5,
-            background: 'var(--hj-hydro-soft)',
-          }}
+          style={{ letterSpacing: '0.06em', borderRadius: 6, padding: '1px 6px', lineHeight: 1.5 }}
         >
-          hajiri
+          {APP_NAME.toLowerCase()}
         </Text>
       ) : null}
     </Group>

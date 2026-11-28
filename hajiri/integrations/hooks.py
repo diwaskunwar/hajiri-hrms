@@ -65,4 +65,7 @@ def wire_modules() -> None:
     if _wired:
         return
     _wired = True
+    # The candidate's pre-boarding details go on the record first, so onboarding starts from a complete profile.
+    from hajiri.hiring.preboarding import on_hired
+    on_candidate_hired(on_hired)
     on_candidate_hired(_joined)

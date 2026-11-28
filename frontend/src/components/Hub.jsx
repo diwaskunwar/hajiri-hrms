@@ -18,18 +18,19 @@ export function Hub({ title, subtitle, tabs }) {
   if (!active) return visible[0] ? <Navigate to={visible[0].path} replace /> : <Navigate to="/" replace />;
   return (
     <>
-      <PageHeader title={title} {...(subtitle ? { subtitle } : {})} />
-      {visible.length > 1 ? (
-        <Tabs value={active.path} onChange={(v) => v && nav(v)} mb="lg" keepMounted={false}>
-          <Tabs.List style={{ flexWrap: 'nowrap', overflowX: 'auto', overflowY: 'hidden' }}>
-            {visible.map((t) => (
-              <Tabs.Tab key={t.path} value={t.path} style={{ whiteSpace: 'nowrap' }}>
-                {t.label}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs>
-      ) : null}
+      <PageHeader title={title} {...(subtitle ? { subtitle } : {})}>
+        {visible.length > 1 ? (
+          <Tabs value={active.path} onChange={(v) => v && nav(v)} keepMounted={false} variant="unstyled">
+            <Tabs.List>
+              {visible.map((t) => (
+                <Tabs.Tab key={t.path} value={t.path}>
+                  {t.label}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Tabs>
+        ) : null}
+      </PageHeader>
       <EmbeddedContext.Provider value>
         <div className="hj-embedded">{active.element}</div>
       </EmbeddedContext.Provider>

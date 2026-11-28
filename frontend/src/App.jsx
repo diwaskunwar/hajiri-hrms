@@ -9,6 +9,8 @@ import { CompaniesProvider, useCompanies } from './auth/CompaniesProvider';
 import {
   AttendanceHub,
   EMPLOYEES_HUB_PATHS,
+  FinanceHub,
+  JobsHub,
   EmployeesHub,
   EngageHub,
   ExpensesHub,
@@ -37,22 +39,26 @@ const HomePage = lazy(() => import('./pages/employee/HomePage'));
 const LeavePage = lazy(() => import('./pages/employee/LeavePage'));
 const PayslipDetailPage = lazy(() => import('./pages/employee/PayslipDetailPage'));
 const NotificationsPage = lazy(() => import('./pages/employee/NotificationsPage'));
+const PreferencesPage = lazy(() => import('./pages/employee/PreferencesPage'));
 const ApprovalsPage = lazy(() => import('./pages/manager/ApprovalsPage'));
 const DashboardPage = lazy(() => import('./pages/hr/DashboardPage'));
 const EmployeeDetailPage = lazy(() => import('./pages/hr/EmployeeDetailPage'));
 
 const RunWizardPage = lazy(() => import('./pages/payroll/RunWizardPage'));
+const MeritCyclePage = lazy(() => import('./pages/jobs/MeritCyclePage'));
 const HelpdeskPage = lazy(() => import('./pages/helpdesk/HelpdeskPage'));
 const InsightsPage = lazy(() => import('./pages/insights/InsightsPage'));
 const CareersPage = lazy(() => import('./pages/hiring/CareersPage'));
+const PreboardingPage = lazy(() => import('./pages/PreboardingPage'));
+const MyDashboardPage = lazy(() => import('./pages/MyDashboardPage'));
 const TasksPage = lazy(() => import('./pages/tasks/TasksPage'));
 
 /** Everyone lands where their work is: employees on their own day, HR on the overview, managers on approvals. */
 function Home() {
   const { user, hasRole } = useAuth();
   if (user?.employeeId) return <HomePage />;
-  if (hasRole('hr')) return <Navigate to="/overview" replace />;
-  if (hasRole('manager')) return <Navigate to="/approvals" replace />;
+  // People without an employee record (HR, managers, owners) start on their own dashboard.
+  if (hasRole('hr', 'manager', 'executive', 'payroll_admin', 'attendance_admin', 'recruiter')) return <Navigate to="/dashboard" replace />;
   return <HomePage />;
 }
 
@@ -96,6 +102,7 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/careers/*" element={<CareersPage />} />
+      <Route path="/welcome/:token" element={<PreboardingPage />} />
       <Route element={<RequireRole />}>
         <Route path="/change-password" element={<ChangePasswordPage />} />
         <Route path="/setup-two-step" element={<TwoStepSetupPage />} />
@@ -147,9 +154,11 @@ export function App() {
           {/* HR opens any payslip here from the pay run, so this one is not limited to employees. */}
           <Route path="/me/payslips/:id" element={<PayslipDetailPage />} />
           <Route path="/me/notifications" element={<NotificationsPage />} />
+          <Route path="/me/preferences" element={<PreferencesPage />} />
           <Route path="/me/profile/*" element={<ProfileHub />} />
           {/* Anyone can be asked to approve (a named person or a group member in a flow); the inbox shows only their items. */}
           <Route path="/approvals" element={<ApprovalsPage />} />
+          <Route path="/dashboard" element={<MyDashboardPage />} />
           <Route path="/group/*" element={<GroupRoute />} />
           <Route element={<RequireRole roles={['manager', ...AREA.attendance]} />}>
             <Route path="/attendance/*" element={<AttendanceHub />} />
@@ -186,6 +195,9 @@ export function App() {
           <Route element={<RequireRole roles={AREA.payroll} />}>
             <Route path="/payroll/runs/:id" element={<RunWizardPage />} />
             <Route path="/payroll/*" element={<PayrollHub />} />
+            <Route path="/finance/*" element={<FinanceHub />} />
+            <Route path="/jobs/merit/:id" element={<MeritCyclePage />} />
+            <Route path="/jobs/*" element={<JobsHub />} />
           </Route>
           <Route path="/hr/employees/:id" element={<EmployeeRedirect />} />
           {LEGACY.map(([from, to]) => (

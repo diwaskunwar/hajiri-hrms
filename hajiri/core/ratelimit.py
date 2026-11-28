@@ -36,6 +36,7 @@ class Scope:
     KIOSK_PIN = 'kiosk_pin'
     PASSWORD_RESET = 'password_reset'        # reset requests and failed reset links (hajiri.core.recovery)
     REAUTH = 'reauth'                        # wrong current password or code while signed in
+    PREBOARDING = 'preboarding'              # candidates' pre-boarding links (hajiri.hiring.preboarding)
 
 
 def digest(*parts) -> str:

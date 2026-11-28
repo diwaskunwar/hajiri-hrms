@@ -5,10 +5,8 @@ import {
   Badge,
   Box,
   Burger,
-  Center,
   Group,
   Indicator,
-  Loader,
   Menu,
   NavLink,
   ScrollArea,
@@ -35,7 +33,9 @@ import {
   IconGavel,
   IconHome,
   IconLayoutDashboard,
+  IconLayoutSidebar,
   IconLogout,
+  IconPalette,
   IconMoon,
   IconReceipt2,
   IconReportAnalytics,
@@ -70,6 +70,12 @@ import {
   IconKey,
 } from '@tabler/icons-react';
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import { LanguageSwitch } from './LanguageSwitch';
+import { NavCustomizer } from './NavCustomizer';
+import { PageSkeleton } from './Skeletons';
+import { warmCommonPages } from '../lib/prefetch';
+import { usePreferences } from '../lib/preferences';
+import { IconChevronDown } from '@tabler/icons-react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { useCompanies } from '../auth/CompaniesProvider';
@@ -78,193 +84,28 @@ import { notifications as notifApi, workflow as workflowApi } from '../api';
 import { Brand } from './Brand';
 import { PopupNotices } from './relations/PopupNotices';
 import { OfflineBanner } from './OfflineBanner';
-import { AREA, STAFF_ROLES } from '../lib/access';
+import { AREA } from '../lib/access';
+import { activeLink, NAV_SECTIONS } from '../lib/navigation';
+import { esign as esignApi } from '../api/esign';
 import { useFeatures } from '../lib/features';
 
-/** `features`: shown while any of these modules is on (Settings → Features). */
-const NAV = [
-  {
-    id: 'me',
-    title: 'My work',
-    items: [
-      { to: '/', label: 'Home', icon: IconHome, employeeOnly: true, keywords: ['today', 'clock in', 'clock out', 'punch'] },
-      {
-        to: '/me/attendance',
-        label: 'My attendance',
-        icon: IconCalendarStats,
-        employeeOnly: true,
-        keywords: ['field visit', 'roster', 'shift swap'],
-      },
-      { to: '/me/leave', label: 'Time off', icon: IconBeach, employeeOnly: true, keywords: ['leave', 'holiday', 'vacation', 'apply'] },
-      {
-        to: '/me/timesheet',
-        label: 'Timesheet',
-        icon: IconHourglass,
-        employeeOnly: true,
-        keywords: ['timer', 'project', 'hours', 'log time'],
-        features: ['time'],
-      },
-      { to: '/me/payslips', label: 'Payslips', icon: IconReceipt2, employeeOnly: true, keywords: ['salary', 'pay', 'tax'] },
-      {
-        to: '/me/claims',
-        label: 'Claims & travel',
-        icon: IconReceiptRefund,
-        employeeOnly: true,
-        keywords: ['expense', 'reimbursement', 'travel', 'tada', 'advance'],
-        features: ['expenses'],
-      },
-      {
-        to: '/me/growth',
-        label: 'Growth',
-        icon: IconTargetArrow,
-        employeeOnly: true,
-        keywords: ['goals', 'kpi', 'review', 'appraisal', 'training', 'learning', '1-on-1'],
-        features: ['performance', 'learning'],
-      },
-      {
-        to: '/tasks',
-        label: 'Tasks',
-        icon: IconLayoutKanban,
-        keywords: ['to-do', 'todo', 'board', 'kanban', 'checklist'],
-        features: ['tasks'],
-      },
-      {
-        to: '/me/help',
-        label: 'Help desk',
-        icon: IconLifebuoy,
-        employeeOnly: true,
-        keywords: ['ticket', 'question', 'hr help', 'resign', 'grievance', 'complaint'],
-        features: ['helpdesk'],
-      },
-    ],
-  },
-  {
-    id: 'company',
-    title: 'Company',
-    items: [
-      { to: '/people', label: 'People', icon: IconAddressBook, keywords: ['directory', 'org chart', 'colleagues'] },
-      { to: '/engage', label: 'Engage', icon: IconConfetti, keywords: ['kudos', 'announcements', 'birthdays', 'surveys', 'polls'] },
-    ],
-  },
-  {
-    id: 'manage',
-    title: 'Manage',
-    roles: STAFF_ROLES,
-    items: [
-      { to: '/overview', label: 'Overview', icon: IconLayoutDashboard, roles: ['hr', 'executive'], keywords: ['dashboard'] },
-      {
-        to: '/approvals',
-        label: 'Approvals',
-        icon: IconListCheck,
-        roles: STAFF_ROLES,
-        keywords: ['approve', 'requests', 'inbox'],
-        badge: 'approvals',
-      },
-      {
-        to: '/employees',
-        label: 'Employees',
-        icon: IconUsers,
-        roles: ['hr'],
-        keywords: ['staff', 'people', 'add employee', 'onboarding', 'exit', 'documents', 'letters'],
-      },
-      {
-        to: '/attendance',
-        label: 'Attendance',
-        icon: IconClockHour4,
-        roles: ['manager', ...AREA.attendance],
-        keywords: ["who's in", 'today', 'exceptions', 'overtime', 'fix punch', 'timesheets', 'roster'],
-      },
-      {
-        to: '/leave',
-        label: 'Leave',
-        icon: IconCalendarEvent,
-        roles: ['manager', ...AREA.attendance],
-        keywords: ['calendar', 'balances', 'policies', 'time off'],
-      },
-      { to: '/payroll', label: 'Payroll', icon: IconCash, roles: AREA.payroll, keywords: ['pay run', 'salary', 'tax', 'loans', 'ssf'] },
-      {
-        to: '/expenses',
-        label: 'Expenses & travel',
-        icon: IconReceiptRefund,
-        roles: ['manager', 'hr'],
-        keywords: ['claims', 'reimbursement', 'travel', 'tada'],
-        features: ['expenses'],
-      },
-      {
-        to: '/performance',
-        label: 'Performance',
-        icon: IconTargetArrow,
-        roles: ['manager', 'hr'],
-        keywords: ['goals', 'kpi', 'appraisal', 'review cycle', 'training', 'learning'],
-        features: ['performance', 'learning'],
-      },
-      {
-        to: '/hiring',
-        label: 'Hiring',
-        icon: IconUserPlus,
-        roles: ['manager', ...AREA.hiring],
-        keywords: ['jobs', 'vacancy', 'candidates', 'interview', 'offer', 'recruitment'],
-        features: ['hiring'],
-      },
-      { to: '/helpdesk', label: 'Help desk', icon: IconLifebuoy, roles: ['hr'], keywords: ['tickets', 'queries'], features: ['helpdesk'] },
-      {
-        to: '/relations',
-        label: 'Employee relations',
-        icon: IconScale,
-        roles: ['hr'],
-        keywords: [
-          'grievance',
-          'disciplinary',
-          'warning',
-          'milestones',
-          'retirement',
-          'contract end',
-          'acting',
-          'deputation',
-          'kye',
-          'devices',
-        ],
-      },
-      {
-        to: '/insights',
-        label: 'Insights',
-        icon: IconChartHistogram,
-        roles: AREA.insights,
-        keywords: ['analytics', 'headcount', 'attrition', 'people cost', 'trends'],
-      },
-      {
-        to: '/reports',
-        label: 'Reports',
-        icon: IconReportAnalytics,
-        roles: ['hr'],
-        keywords: ['export', 'csv', 'register', 'report builder', 'birthdays', 'nominees', 'headcount'],
-      },
-    ],
-  },
-];
+const COLLAPSED_KEY = 'hj-nav-collapsed';
 
-/** The Group hub (groups of companies); `needs` names what GET /me/companies must allow (lib/group groupAccess). */
-const GROUP_NAV = {
-  id: 'group',
-  title: 'Group',
-  items: [
-    {
-      to: '/group',
-      label: 'Group',
-      icon: IconBuildingSkyscraper,
-      needs: 'hub',
-      keywords: ['companies', 'sister company', 'consolidated', 'group dashboard', 'all companies'],
-    },
-  ],
-};
+function readCollapsed() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
 
-const SETTINGS = {
-  to: '/settings',
-  label: 'Settings',
-  icon: IconSettings,
-  roles: ['hr'],
-  keywords: ['shifts', 'holidays', 'devices', 'users', 'rules', 'setup'],
-};
+function saveCollapsed(set) {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...set]));
+  } catch {
+    /* private window or blocked storage: the sidebar just forgets */
+  }
+}
 
 /** Extra jump targets for the command palette: tabs inside pages. */
 const JUMPS = [
@@ -318,7 +159,7 @@ const JUMPS = [
   },
   {
     to: '/group/policies',
-    label: 'Copy policies between companies',
+    label: 'Group rules',
     group: 'Group',
     needs: 'admin',
     icon: IconCopy,
@@ -326,15 +167,15 @@ const JUMPS = [
   },
   { to: '/reports/builder', label: 'Build a report', group: 'Reports', roles: ['hr'], icon: IconReportAnalytics },
   { to: '/settings/features', label: 'Features (switch modules on or off)', group: 'Settings', roles: ['hr'], icon: IconSettings },
-  { to: '/relations/disciplinary', label: 'Disciplinary cases', group: 'Employee relations', roles: ['hr'], icon: IconScale },
+  { to: '/relations/disciplinary', label: 'Disciplinary cases', group: 'Conduct', roles: ['hr'], icon: IconScale },
   {
     to: '/relations/milestones',
     label: 'Milestones (retirements, contract ends)',
-    group: 'Employee relations',
+    group: 'Conduct',
     roles: ['hr'],
     icon: IconCalendarEvent,
   },
-  { to: '/relations/kye', label: 'Know your employee', group: 'Employee relations', roles: ['hr'], icon: IconChecklist },
+  { to: '/relations/kye', label: 'Staff checks', group: 'Conduct', roles: ['hr'], icon: IconChecklist },
   { to: '/me/help/grievances', label: 'Raise a grievance', group: 'Help desk', icon: IconLifebuoy },
   { to: '/attendance/exceptions', label: 'Attendance exceptions', group: 'Attendance', roles: AREA.attendance, icon: IconAlertTriangle },
   { to: '/attendance/overtime', label: 'Overtime review', group: 'Attendance', roles: AREA.attendance, icon: IconClockHour4 },
@@ -345,20 +186,20 @@ const JUMPS = [
     roles: ['manager', ...AREA.attendance],
     icon: IconHome,
   },
-  { to: '/attendance/fix', label: 'Fix a punch', group: 'Attendance', roles: ['manager', ...AREA.attendance], icon: IconClockEdit },
-  { to: '/leave/history', label: 'Request history', group: 'Leave', roles: AREA.attendance, icon: IconListCheck },
+  { to: '/attendance/fix', label: 'Fix clock-in', group: 'Attendance', roles: ['manager', ...AREA.attendance], icon: IconClockEdit },
+  { to: '/leave/history', label: 'Past requests', group: 'Leave', roles: AREA.attendance, icon: IconListCheck },
   { to: '/leave/balances', label: 'Leave balances', group: 'Leave', roles: AREA.attendance, icon: IconAdjustments },
-  { to: '/leave/policies', label: 'Leave policies', group: 'Leave', roles: AREA.attendance, icon: IconAdjustmentsHorizontal },
-  { to: '/payroll/structures', label: 'Salary structures', group: 'Payroll', roles: AREA.payroll, icon: IconCoin },
-  { to: '/payroll/assignments', label: 'Employee salaries', group: 'Payroll', roles: AREA.payroll, icon: IconFileInvoice },
-  { to: '/payroll/declarations', label: 'Tax declarations', group: 'Payroll', roles: AREA.payroll, icon: IconFileCertificate },
+  { to: '/leave/policies', label: 'Leave rules', group: 'Leave', roles: AREA.attendance, icon: IconAdjustmentsHorizontal },
+  { to: '/payroll/structures', label: 'Salary templates', group: 'Payroll', roles: AREA.payroll, icon: IconCoin },
+  { to: '/payroll/assignments', label: 'Salaries', group: 'Payroll', roles: AREA.payroll, icon: IconFileInvoice },
+  { to: '/payroll/declarations', label: 'Tax savings proof', group: 'Payroll', roles: AREA.payroll, icon: IconFileCertificate },
   { to: '/payroll/loans', label: 'Loans & advances', group: 'Payroll', roles: AREA.payroll, icon: IconBuildingBank },
-  { to: '/payroll/reports', label: 'Payroll reports', group: 'Payroll', roles: AREA.payroll, icon: IconReportAnalytics },
-  { to: '/payroll/optimum-cit', label: 'Optimum CIT', group: 'Payroll', roles: AREA.payroll, icon: IconCoin },
-  { to: '/payroll/held-pay', label: 'Held pay', group: 'Payroll', roles: AREA.payroll, icon: IconCash },
-  { to: '/payroll/opening-balances', label: 'Opening balances', group: 'Payroll', roles: AREA.payroll, icon: IconFileInvoice },
+  { to: '/payroll/reports', label: 'Pay reports', group: 'Payroll', roles: AREA.payroll, icon: IconReportAnalytics },
+  { to: '/payroll/optimum-cit', label: 'Best CIT amount', group: 'Payroll', roles: AREA.payroll, icon: IconCoin },
+  { to: '/payroll/held-pay', label: 'Paused pay', group: 'Payroll', roles: AREA.payroll, icon: IconCash },
+  { to: '/payroll/opening-balances', label: 'Starting balances', group: 'Payroll', roles: AREA.payroll, icon: IconFileInvoice },
   { to: '/payroll/rules', label: 'Tax & SSF rules', group: 'Payroll', roles: AREA.payroll, icon: IconGavel },
-  { to: '/employees/structure', label: 'Org structure', group: 'Employees', roles: ['hr'], icon: IconBriefcase },
+  { to: '/employees/structure', label: 'Departments', group: 'Employees', roles: ['hr'], icon: IconBriefcase },
   { to: '/employees/onboarding', label: 'Onboarding', group: 'Employees', roles: ['hr'], icon: IconUserPlus, features: ['lifecycle'] },
   { to: '/employees/exits', label: 'Exits', group: 'Employees', roles: ['hr'], icon: IconLogout, features: ['lifecycle'] },
   {
@@ -413,15 +254,15 @@ const JUMPS = [
   { to: '/settings/holidays', label: 'Holidays', group: 'Settings', roles: ['hr'], icon: IconCalendarEvent },
   { to: '/settings/devices', label: 'Devices', group: 'Settings', roles: ['hr'], icon: IconFingerprint },
   { to: '/settings/users', label: 'Users & roles', group: 'Settings', roles: ['hr'], icon: IconUserShield },
-  { to: '/settings/approvals', label: 'Approval flows', group: 'Settings', roles: ['hr'], icon: IconListCheck },
-  { to: '/settings/setup', label: 'Setup checklist', group: 'Settings', roles: ['hr'], icon: IconChecklist },
+  { to: '/settings/approvals', label: 'Who approves', group: 'Settings', roles: ['hr'], icon: IconListCheck },
+  { to: '/settings/setup', label: 'Getting started', group: 'Settings', roles: ['hr'], icon: IconChecklist },
 ];
 
 const ACCOUNT = [
   { to: '/me/notifications', label: 'Notifications', icon: IconBell },
   { to: '/me/profile', label: 'Profile & privacy', icon: IconUserCircle },
   { to: '/me/profile/documents', label: 'My documents', icon: IconFileCertificate, features: ['documents'] },
-  { to: '/me/profile/security', label: 'Sign-in security', icon: IconUserShield },
+  { to: '/me/profile/security', label: 'Password & 2-step', icon: IconUserShield },
 ];
 
 function isActive(path, to) {
@@ -434,39 +275,67 @@ export function Layout() {
   const mobile = useMediaQuery('(max-width: 48em)', false);
   const { user, logout, hasRole } = useAuth();
   const { access: groupAccess, active: activeCompany, me: myCompanies, switchTo } = useCompanies();
-  const { colorScheme, setColorScheme } = useMantineColorScheme();
+  const { colorScheme } = useMantineColorScheme();
+  const { nav: navPrefs, setAppearance } = usePreferences();
+  const [customising, setCustomising] = useState(false);
   const loc = useLocation();
   const nav = useNavigate();
   const [unread, setUnread] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [toSign, setToSign] = useState(0);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [openItems, setOpenItems] = useState({});
 
   useEffect(() => {
     close();
+    // The main area is the scroller (the window never scrolls): a new page starts at its top.
+    document.querySelector('.hj-main')?.scrollTo({ top: 0 });
   }, [loc.pathname, close]);
+  useEffect(() => warmCommonPages(), []);
+  useEffect(() => {
+    const open = () => setCustomising(true);   // "Arrange my menu" on My preferences
+    window.addEventListener('hj:arrange-menu', open);
+    return () => window.removeEventListener('hj:arrange-menu', open);
+  }, []);
+  // The sidebar counts (unread, waiting approvals, documents to sign): loaded once, then every minute, when the tab
+  // comes back into view, and a moment after anything is changed (the API client announces writes). Not on every
+  // page change, which used to cost three requests per click.
   useEffect(() => {
     let alive = true;
-    const load = async () => {
-      try {
-        const r = await notifApi.list({ limit: 1 });
-        if (alive) setUnread(r.unread);
-      } catch {
-        /* ignore */
-      }
+    let timer;
+    const load = () => {
+      if (document.hidden) return;
+      notifApi
+        .list({ limit: 1 })
+        .then((r) => alive && setUnread(r.unread))
+        .catch(() => undefined);
+      // Anyone can be an approver through a flow (a named person or a group member), so the count is always loaded.
+      workflowApi
+        .inbox()
+        .then((r) => alive && setPendingApprovals(r.items.length))
+        .catch(() => undefined);
+      if (user?.employeeId)
+        esignApi
+          .mine()
+          .then((r) => alive && setToSign(r.requests.filter((x) => x.me?.myTurn).length))
+          .catch(() => undefined);
     };
-    void load();
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(load, 800);
+    };
+    load();
     const id = setInterval(load, 60_000);
-    // Anyone can be an approver through a flow (a named person or a group member), so the count is always loaded.
-    workflowApi
-      .inbox()
-      .then((r) => {
-        if (alive) setPendingApprovals(r.items.length);
-      })
-      .catch(() => undefined);
+    document.addEventListener('visibilitychange', load);
+    window.addEventListener('hj:data-changed', soon);
     return () => {
       alive = false;
       clearInterval(id);
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', load);
+      window.removeEventListener('hj:data-changed', soon);
     };
-  }, [loc.pathname]);
+  }, [user?.employeeId]);
 
   const { on } = useFeatures();
   const featureOn = (f) => !f || f.some((k) => on(k));
@@ -482,19 +351,66 @@ export function Layout() {
     (!i.employeeOnly || !!user?.employeeId) &&
     featureOn(i.features) &&
     groupOn(i.needs);
-  const groups = [...NAV, GROUP_NAV]
-    .filter((g) => !g.roles || hasRole(...g.roles) || (g.id === 'manage' && pendingApprovals > 0))
-    .map((g) => ({ ...g, items: g.items.filter(visible) }))
-    .filter((g) => g.items.length > 0);
+  // Everything this person may open (search uses this, so a hidden entry is still one search away)...
+  const fullGroups = NAV_SECTIONS.map((g) => ({
+    ...g,
+    items: g.items
+      .filter(visible)
+      .map((i) => (i.children ? { ...i, children: i.children.filter(visible) } : i))
+      .filter((i) => !i.children || i.children.length > 0),
+  })).filter((g) => g.items.length > 0);
+  // ...and the menu as they arranged it (My preferences): their shortcuts first, sections in their order, hidden left out.
+  const hidden = new Set(navPrefs.hidden);
+  const order = navPrefs.sectionOrder;
+  const rank = (id) => (order.includes(id) ? order.indexOf(id) : order.length + NAV_SECTIONS.findIndex((x) => x.id === id));
+  const arranged = fullGroups
+    .map((g) => ({
+      ...g,
+      items: g.items
+        .filter((i) => !hidden.has(i.to))
+        .map((i) => (i.children ? { ...i, children: i.children.filter((c) => c.to === i.to || !hidden.has(c.to)) } : i)),
+    }))
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => rank(a.id) - rank(b.id));
+  const findEntry = (to) => {
+    for (const g of fullGroups)
+      for (const i of g.items) {
+        if (i.to === to && (!i.children || i.children.length < 2)) return { to: i.children?.[0]?.to ?? i.to, label: i.label, icon: i.icon, badge: i.badge };
+        const c = (i.children ?? []).find((x) => x.to === to);
+        if (c) return { to: c.to, label: c.label, icon: i.icon, badge: c.badge };
+        if (i.to === to) return { to: i.to, label: i.label, icon: i.icon, badge: i.badge };
+      }
+    return null;
+  };
+  const shortcuts = navPrefs.pinned.map(findEntry).filter(Boolean).map((e) => ({ ...e, to: e.to, pinnedCopy: true }));
+  const groups = shortcuts.length ? [{ id: 'shortcuts', title: 'My shortcuts', items: shortcuts }, ...arranged] : arranged;
+  const allItems = groups.flatMap((g) => g.items);
+  const current = activeLink(loc.pathname, arranged.flatMap((g) => g.items));
   const account = ACCOUNT.filter(visible);
-  const settings = visible(SETTINGS) ? SETTINGS : null;
-  const jumps = JUMPS.filter((j) => (!j.roles || hasRole(...j.roles)) && featureOn(j.features) && groupOn(j.needs));
+  const covered = new Set(allItems.flatMap((i) => [i.to, ...(i.children ?? []).map((c) => c.to)]));
+  const jumps = JUMPS.filter((j) => !covered.has(j.to) && (!j.roles || hasRole(...j.roles)) && featureOn(j.features) && groupOn(j.needs));
+  const badgeCount = (name) => (name === 'approvals' ? pendingApprovals : name === 'signatures' ? toSign : 0);
+
+  const toggleSection = (id) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      saveCollapsed(next);
+      return next;
+    });
 
   const actions = useMemo(
     () =>
       [
-        ...groups.flatMap((g) => g.items.map((i) => ({ ...i, group: g.title }))),
-        ...(settings ? [{ ...settings, group: 'Settings' }] : []),
+        ...fullGroups.flatMap((g) =>
+          g.items.flatMap((i) => [
+            { ...i, group: g.title },
+            ...(i.children ?? [])
+              .filter((c) => c.to !== i.to)
+              .map((c) => ({ ...c, icon: i.icon, group: `${g.title} · ${i.label}`, keywords: i.keywords })),
+          ]),
+        ),
         ...jumps.map((j) => ({ ...j, keywords: j.keywords ?? [] })),
         ...account.map((i) => ({ ...i, group: 'Account' })),
       ]
@@ -521,7 +437,7 @@ export function Layout() {
               leftSection: <IconBuildingSkyscraper size={18} stroke={1.6} />,
             })),
         ),
-    [groups.length, account.length, jumps.length, user?.id, on, activeCompany?.id, myCompanies],
+    [fullGroups.length, allItems.length, account.length, jumps.length, user?.id, on, activeCompany?.id, myCompanies],
   ); // eslint-disable-line react-hooks/exhaustive-deps
 
   useHotkeys([['mod+K', () => spotlight.open()]]);
@@ -533,31 +449,75 @@ export function Layout() {
     .join('')
     .toUpperCase();
 
-  const link = (i) => {
+  const badge = (name) => {
+    const n = badgeCount(name);
+    return n > 0 ? (
+      <Badge size="sm" variant="filled" color={name === 'signatures' ? 'orange' : 'blue'} radius="xl">
+        {n > 99 ? '99+' : n}
+      </Badge>
+    ) : null;
+  };
+
+  const entry = (i) => {
     const Ico = i.icon;
+    const here = i.pinnedCopy ? loc.pathname === i.to : current?.item === i;
+    if (!i.children || i.children.length < 2) {
+      const to = i.children?.[0]?.to ?? i.to;
+      return (
+        <NavLink
+          key={(i.pinnedCopy ? 'pin:' : '') + i.to}
+          component={Link}
+          to={to}
+          className="hj-nav-link"
+          label={i.label}
+          active={here}
+          leftSection={<Ico size={17} stroke={1.6} />}
+          rightSection={i.badge ? badge(i.badge) : null}
+        />
+      );
+    }
+    const opened = openItems[i.to] ?? here;
     return (
       <NavLink
         key={i.to}
-        component={Link}
-        to={i.to}
         className="hj-nav-link"
         label={i.label}
-        active={isActive(loc.pathname, i.to)}
+        active={here && !opened}
+        opened={opened}
+        onChange={(o) => setOpenItems((x) => ({ ...x, [i.to]: o }))}
+        disableRightSectionRotation
         leftSection={<Ico size={17} stroke={1.6} />}
         rightSection={
-          i.badge === 'approvals' && pendingApprovals > 0 ? (
-            <Badge size="sm" variant="light" radius="xl">
-              {pendingApprovals > 99 ? '99+' : pendingApprovals}
-            </Badge>
-          ) : null
+          <Group gap={4} wrap="nowrap">
+            {i.badge && !opened ? badge(i.badge) : null}
+            <IconChevronDown
+              size={14}
+              stroke={1.8}
+              style={{ transform: opened ? 'rotate(180deg)' : 'none', transition: 'transform 150ms', color: 'var(--hj-side-muted)' }}
+            />
+          </Group>
         }
-      />
+        childrenOffset={26}
+      >
+        {i.children.map((c) => (
+          <NavLink
+            key={c.to}
+            component={Link}
+            to={c.to}
+            className="hj-nav-link hj-nav-sub"
+            label={c.label}
+            active={here && current?.to === c.to}
+            rightSection={c.badge ? badge(c.badge) : null}
+          />
+        ))}
+      </NavLink>
     );
   };
 
   return (
     <AppShell
       header={{ height: 52, collapsed: !mobile }}
+      footer={{ height: 64, collapsed: !mobile }}
       navbar={{ width: 252, breakpoint: 'sm', collapsed: { mobile: !opened } }}
       padding={0}
     >
@@ -579,7 +539,7 @@ export function Layout() {
       <AppShell.Navbar className="hj-nav" p={10}>
         <AppShell.Section>
           <Group justify="space-between" wrap="nowrap" px={4} pt={2} pb={10}>
-            <Link to="/" aria-label="Home" style={{ display: 'inline-flex', minWidth: 0, textDecoration: 'none' }}>
+            <Link to="/" aria-label="Home" style={{ display: 'inline-flex', minWidth: 0, textDecoration: 'none', color: 'inherit' }}>
               <Brand height={20} />
             </Link>
             <Tooltip label="Notifications">
@@ -602,15 +562,32 @@ export function Layout() {
         </AppShell.Section>
 
         <AppShell.Section grow component={ScrollArea} type="scroll" mt={6} mx={-4} px={4}>
-          {groups.map((g) => (
-            <Box key={g.id}>
-              {groups.length > 1 ? <div className="hj-nav-section">{g.title}</div> : <Box h={8} />}
-              <Stack gap={1}>{g.items.map(link)}</Stack>
-            </Box>
-          ))}
+          {groups.map((g) => {
+            const shut = collapsed.has(g.id) && !g.items.includes(current?.item);
+            return (
+              <Box key={g.id} mb={4}>
+                {groups.length > 1 ? (
+                  <UnstyledButton
+                    className="hj-nav-section"
+                    onClick={() => toggleSection(g.id)}
+                    aria-expanded={!shut}
+                    style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between' }}
+                  >
+                    <span>{g.title}</span>
+                    <IconChevronDown
+                      size={12}
+                      stroke={2}
+                      style={{ transform: shut ? 'rotate(-90deg)' : 'none', transition: 'transform 150ms' }}
+                    />
+                  </UnstyledButton>
+                ) : (
+                  <Box h={8} />
+                )}
+                {shut ? null : <Stack gap={1}>{g.items.map(entry)}</Stack>}
+              </Box>
+            );
+          })}
         </AppShell.Section>
-
-        {settings ? <AppShell.Section pb={6}>{link(settings)}</AppShell.Section> : null}
         <AppShell.Section pt={8} style={{ borderTop: '1px solid var(--hj-line)' }}>
           <Menu position="top-start" width={232} shadow="md" offset={6}>
             <Menu.Target>
@@ -646,10 +623,19 @@ export function Layout() {
               })}
               <Menu.Item
                 leftSection={colorScheme === 'dark' ? <IconSun size={16} stroke={1.6} /> : <IconMoon size={16} stroke={1.6} />}
-                onClick={() => setColorScheme(colorScheme === 'dark' ? 'light' : 'dark')}
+                onClick={() => setAppearance({ scheme: colorScheme === 'dark' ? 'light' : 'dark' })}
               >
                 {colorScheme === 'dark' ? 'Light mode' : 'Dark mode'}
               </Menu.Item>
+              <Menu.Item leftSection={<IconPalette size={16} stroke={1.6} />} component={Link} to="/me/preferences">
+                Appearance & menu
+              </Menu.Item>
+              <Menu.Item leftSection={<IconLayoutSidebar size={16} stroke={1.6} />} onClick={() => setCustomising(true)}>
+                Arrange my menu
+              </Menu.Item>
+              <Box px={10} py={6}>
+                <LanguageSwitch fullWidth />
+              </Box>
               <Menu.Divider />
               <Menu.Item
                 color="red"
@@ -666,13 +652,50 @@ export function Layout() {
         </AppShell.Section>
       </AppShell.Navbar>
 
+      <NavCustomizer opened={customising} onClose={() => setCustomising(false)} groups={fullGroups} />
+      {mobile ? (
+        <AppShell.Footer className="hj-tabbar" withBorder>
+          {(user?.employeeId
+            ? [
+                { to: '/', label: 'Home', icon: IconHome },
+                { to: '/me/attendance', label: 'Attendance', icon: IconClockHour4 },
+                { to: '/me/leave', label: 'Leave', icon: IconBeach },
+                { to: '/me/payslips', label: 'Payslips', icon: IconReceipt2 },
+                { to: '/me/profile', label: 'Me', icon: IconUserCircle },
+              ]
+            : [
+                { to: '/dashboard', label: 'Dashboard', icon: IconLayoutDashboard },
+                { to: '/approvals', label: 'Approvals', icon: IconListCheck, count: pendingApprovals },
+                { to: '/employees', label: 'Employees', icon: IconUsers },
+                { to: '#search', label: 'Search', icon: IconSearch },
+                { to: '/me/profile', label: 'Me', icon: IconUserCircle },
+              ]
+          ).map((t) => {
+            const Ico = t.icon;
+            const here = t.to === '/' ? loc.pathname === '/' : t.to !== '#search' && isActive(loc.pathname, t.to);
+            return t.to === '#search' ? (
+              <UnstyledButton key={t.to} className="hj-tab" onClick={() => spotlight.open()}>
+                <Ico size={22} stroke={1.7} />
+                <span>{t.label}</span>
+              </UnstyledButton>
+            ) : (
+              <UnstyledButton key={t.to} component={Link} to={t.to} className="hj-tab" data-active={here || undefined} aria-current={here ? 'page' : undefined}>
+                <Indicator disabled={!t.count} size={8} offset={2} color="red">
+                  <Ico size={22} stroke={here ? 2 : 1.7} />
+                </Indicator>
+                <span>{t.label}</span>
+              </UnstyledButton>
+            );
+          })}
+        </AppShell.Footer>
+      ) : null}
       <AppShell.Main className="hj-main">
         <OfflineBanner />
         <Suspense
           fallback={
-            <Center h="60vh">
-              <Loader size="sm" />
-            </Center>
+            <div className="hj-page">
+              <PageSkeleton />
+            </div>
           }
         >
           <div className="hj-page">

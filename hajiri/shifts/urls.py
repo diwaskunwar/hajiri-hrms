@@ -8,6 +8,7 @@ from . import api
 roster_api = api.RosterViewSet.as_view({'get': 'list', 'put': 'save', 'delete': 'clear'})
 urlpatterns = [
     path('api/v1/shifts/roster', roster_api, name='api-roster'),
+    path('api/v1/shifts/grace-all', api.GraceForAllView.as_view(), name='api-shifts-grace-all'),
     path('api/v1/shifts/roster/copy-week', api.RosterViewSet.as_view({'post': 'copy_week'}), name='api-roster-copy-week'),
     path('api/v1/shifts/roster/publish', api.RosterViewSet.as_view({'post': 'publish'}), name='api-roster-publish'),
     path('api/v1/shifts/bs-calendar', api.BsCalendarViewSet.as_view({'get': 'calendar'}), name='api-bs-calendar'),

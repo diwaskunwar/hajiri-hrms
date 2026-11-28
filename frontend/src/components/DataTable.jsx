@@ -1,4 +1,5 @@
-import { Checkbox, Group, Loader, Paper, ScrollArea, Table, Text } from '@mantine/core';
+import { RowSkeletons } from './Skeletons';
+import { Checkbox, Group, Paper, ScrollArea, Table, Text } from '@mantine/core';
 import { EmptyState } from './EmptyState';
 
 /** Dense data table with sticky header, optional row selection and a bulk action bar. */
@@ -76,13 +77,7 @@ export function DataTable({
           </Table.Thead>
           <Table.Tbody>
             {loading && rows.length === 0 ? (
-              <Table.Tr>
-                <Table.Td colSpan={columns.length + (selectable ? 1 : 0)}>
-                  <Group justify="center" p="md">
-                    <Loader size="sm" />
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
+              <RowSkeletons cols={columns.length + (selectable ? 1 : 0)} />
             ) : (
               rows.map((r) => {
                 const k = rowKey(r);

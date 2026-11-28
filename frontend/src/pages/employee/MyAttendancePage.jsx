@@ -1,5 +1,5 @@
-import { ActionIcon, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
-import { IconAlertTriangle, IconCalendarEvent, IconChevronLeft, IconChevronRight, IconClockEdit, IconLock } from '@tabler/icons-react';
+import { ActionIcon, Alert, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconCalendarEvent, IconInfoCircle, IconChevronLeft, IconChevronRight, IconClockEdit, IconLock } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { attendance as attApi, regularisation as regApi, shifts as shiftApi } from '../../api';
@@ -26,6 +26,9 @@ export function CorrectionForm({ employeeId, date, onDone }) {
   const [reason, setReason] = useState('');
   const [shiftId, setShiftId] = useState(null);
   const shifts = useQuery(() => shiftApi.list(), []);
+  const { user } = useAuth();
+  const own = !employeeId || employeeId === user?.employeeId;
+  const limits = useQuery(() => regApi.list({ limit: 1 }), [], { enabled: own }).data?.limits;
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
@@ -103,6 +106,13 @@ export function CorrectionForm({ employeeId, date, onDone }) {
         description="Your manager sees this when reviewing the request."
       />
       <ApprovalChainPreview objectType="regularisation_request" employeeId={employeeId} />
+      {own && limits && kind !== 'wfh' ? (
+        <Alert color={limits.left ? 'blue' : 'orange'} variant="light" icon={<IconInfoCircle size={18} />}>
+          {limits.left
+            ? `You can fix ${limits.left} more ${limits.left === 1 ? 'day' : 'days'} this month (${limits.used} of ${limits.monthlyCap} used). Days up to ${limits.backdateDays} days back.`
+            : `You have used all ${limits.monthlyCap} fixes for this month. Ask HR if something else needs fixing.`}
+        </Alert>
+      ) : null}
       <Group justify="flex-end">
         <Button loading={busy} disabled={reason.trim().length < 3 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)} onClick={submit}>
           Send request

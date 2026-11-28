@@ -737,10 +737,14 @@ def add_entry(user: AuthUser, body: dict) -> dict:
             assert_no_overlap(employee_id, span['startedAt'], span['endedAt'], None)
         if day_total(employee_id, b['date'], None) + span['durationMin'] > DAY_LIMIT_MIN:
             raise BadRequestError('A day cannot have more than 24 hours of time.')
+        if b.get('taskId'):
+            from hajiri.db.models import Task
+            if not Task.objects.for_company(company_id).filter(pk=b['taskId']).exists():
+                raise NotFoundError('task not found')
         t = TimeEntry.objects.create(
             company_id=company_id, employee_id=employee_id, local_date=b['date'], started_at=span['startedAt'],
             ended_at=span['endedAt'], duration_min=span['durationMin'], project_id=b.get('projectId'),
-            activity_id=b.get('activityId'), note=b.get('note') or None,
+            activity_id=b.get('activityId'), note=b.get('note') or None, task_id=b.get('taskId'),
             billable=b['billable'] if b.get('billable') is not None else work['billable'],
             source=TimeEntry.Source.MANUAL, created_by_id=user.id)
     return entry_by_id(t.id)

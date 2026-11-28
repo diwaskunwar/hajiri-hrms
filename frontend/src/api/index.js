@@ -58,6 +58,8 @@ export const workflow = {
   approve: (id, b) => post(`/workflow/${id}/approve`, b ?? {}),
   reject: (id, reason) => post(`/workflow/${id}/reject`, { reason }),
   bulkApprove: (ids) => post('/workflow/bulk-approve', { ids }),
+  stuck: (hours = 48) => get('/workflow/stuck', { hours }),
+  reassign: (id, userId, reason) => post(`/workflow/${id}/reassign`, { userId, reason }),
 };
 
 export const regularisation = {
@@ -168,6 +170,7 @@ export const payroll = {
   runs: () => get('/payroll/runs'),
   createRun: (b) => post('/payroll/runs', b),
   bonusRun: (b) => post('/payroll/runs/bonus', b),
+  festivalRun: (b) => post('/payroll/runs/festival', b),
   run: (id) => get(`/payroll/runs/${id}`),
   preflight: (id) => post(`/payroll/runs/${id}/preflight`),
   lockAttendance: (id) => post(`/payroll/runs/${id}/lock-attendance`),

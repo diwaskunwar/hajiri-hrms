@@ -23,6 +23,8 @@ import { MyChecklistCard } from '../lifecycle/MyChecklistCard';
 import { HomeCompanyCard } from '../../components/engage/HomeCompanyCard';
 import { LateClockInModal, WhosOutCard } from '../attendance-tools/HomeAttendanceExtras';
 import { MyTodoCard } from '../tasks/MyTodoCard';
+import { InboxCard } from '../../components/InboxCard';
+import { DashboardCards } from '../MyDashboardPage';
 import { IfFeature } from '../../lib/features';
 
 export function describeFlag(f) {
@@ -49,6 +51,8 @@ export function describeFlag(f) {
       return 'Clocked out automatically; request a correction if this is wrong';
     case 'ClockSkew':
       return 'Your device clock was off, so server time was used';
+    case 'Offline':
+      return 'Clocked while offline (time from your phone; HR may check it)';
     case 'OutsideLocation':
       return 'Clocked outside your work location (flagged for review)';
     case 'NoLocation':
@@ -197,7 +201,7 @@ export default function HomePage() {
       setCamera(null);
       setReasonOpen(null);
       toast.info(
-        `Saved on this device at ${fmtTime(new Date().toISOString())}. When you are back online it is sent to your manager as a missed ${direction === 'in' ? 'clock-in' : 'clock-out'} to approve.`,
+        `Saved on this phone at ${fmtTime(new Date().toISOString())}. It is sent by itself when you are back online.`,
         "You're offline",
       );
     };
@@ -305,6 +309,7 @@ export default function HomePage() {
         </Group>
       ) : null}
 
+      <InboxCard />
       <RelationsHomeCard />
       <IfFeature feature="lifecycle">
         <MyChecklistCard />
@@ -480,6 +485,7 @@ export default function HomePage() {
       <IfFeature feature="tasks">
         <MyTodoCard />
       </IfFeature>
+      <DashboardCards title="My numbers" />
       <WhosOutCard />
       <HomeCompanyCard />
       <LateClockInModal message={lateBlocked} onClose={() => setLateBlocked(null)} />

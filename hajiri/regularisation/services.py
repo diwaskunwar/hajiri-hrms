@@ -374,3 +374,19 @@ def shift_options(company_id: str) -> list[dict]:
     return [{'id': str(s['id']), 'label': f"{s['name_en'] or s['code']}, {s['start_time']:%H:%M} to {s['end_time']:%H:%M}"}
             for s in Shift.objects.for_company(company_id).order_by('code').values('id', 'code', 'name_en', 'start_time',
                                                                                   'end_time')]
+
+
+def my_limits(user: AuthUser) -> dict | None:
+    """How many corrections this person may still file for themself this month (the monthly limit, WFH not counted),
+    and how far back they may go: shown before they ask, instead of an error after."""
+    if not user.employee_id:
+        return None
+    company_id = company_id_of(user)
+    pol = policy(company_id)
+    today = date.fromisoformat(npt_today())
+    used = (RegularisationRequest.objects.for_company(company_id)
+            .filter(employee_id=user.employee_id, local_date__year=today.year, local_date__month=today.month,
+                    status__in=(Status.PENDING, Status.APPROVED), created_by_id=user.id)
+            .exclude(kind=Kind.WFH).count())
+    cap = int(pol['monthlyCap'])
+    return {'monthlyCap': cap, 'used': used, 'left': max(0, cap - used), 'backdateDays': int(pol['backdateDays'])}

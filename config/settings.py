@@ -8,7 +8,7 @@ existing password hashes.
 import os
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qsl, unquote, urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -49,8 +49,25 @@ def database_from_url(url: str) -> dict:
         'PORT': str(u.port or 5432),
         'CONN_MAX_AGE': 60,
         'CONN_HEALTH_CHECKS': True,
-        'OPTIONS': {'options': '-c TimeZone=UTC'},
+        'OPTIONS': _libpq_options(u.query),
     }
+
+
+#: libpq parameters a DATABASE_URL may carry in its query string (?sslmode=require&channel_binding=require, as
+#: hosted providers such as Neon and Supabase hand out). Anything else in the query is refused rather than ignored.
+_LIBPQ_URL_PARAMS = {'sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'channel_binding', 'connect_timeout',
+                     'application_name', 'target_session_attrs', 'gssencmode'}
+
+
+def _libpq_options(query: str) -> dict:
+    opts: dict = {}
+    for key, value in parse_qsl(query, keep_blank_values=False):
+        if key not in _LIBPQ_URL_PARAMS:
+            raise ImproperlyConfigured(f'DATABASE_URL query parameter {key!r} is not supported')
+        opts[key] = value.strip()
+    # Session time zone is always UTC; stored timestamps are UTC and business dates are converted in Python.
+    opts['options'] = '-c TimeZone=UTC'
+    return opts
 
 
 # Django's own signing key. DJANGO_SECRET_KEY is the dedicated key. An install
@@ -207,6 +224,11 @@ INSTALLED_APPS = [
     'hajiri.group_admin',
     'hajiri.workforce',
     'hajiri.contractors',
+    'hajiri.esign',
+    'hajiri.finance',
+    'hajiri.jobs',
+    'hajiri.talent',
+    'hajiri.preferences',
     'hajiri.privacy',
 ]
 

@@ -241,7 +241,7 @@ export default function KyePage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Know your employee"
+        title="Staff checks"
         subtitle="Ask employees to review and confirm their records. Changes they need go through the usual profile change approval."
         actions={
           <Button leftSection={<IconPlus size={16} stroke={1.6} />} onClick={() => setLaunching(true)}>

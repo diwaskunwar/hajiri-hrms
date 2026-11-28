@@ -133,7 +133,7 @@ export default function MyGrievancesPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Grievances"
+        title="Complaints"
         subtitle="Raise a formal complaint about how you are treated at work. A committee hears it, not your manager."
         actions={
           <Button leftSection={<IconPlus size={16} stroke={1.6} />} onClick={() => setCreating(true)}>

@@ -135,7 +135,8 @@ class KpisView(_View):
 
     @extend_schema(operation_id='performance_kpis_list', responses=dict)
     def get(self, request):
-        return Response({'kpis': services.list_kpis(request.user, request.query_params.get('designation'))})
+        return Response({'kpis': services.list_kpis(request.user, request.query_params.get('designation'),
+                                                    request.query_params.get('family'))})
 
     @extend_schema(operation_id='performance_kpis_create', request=s.KpiIn, responses={201: dict})
     def post(self, request):

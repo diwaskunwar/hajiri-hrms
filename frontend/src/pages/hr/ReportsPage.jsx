@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Chip, Group, Modal, NumberInput, Paper, Select, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { Badge, Box, Button, Chip, Group, Modal, NumberInput, Paper, ScrollArea, Select, Stack, Table, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconAddressBook,
   IconAlertTriangle,
@@ -30,7 +30,7 @@ import {
   IconCash,
   IconArrowRight,
 } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { reports as repApi } from '../../api';
 import { catalog } from '../../api/catalog';
@@ -40,7 +40,7 @@ import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
 import { useFeatures } from '../../lib/features';
-import { addDays, safeAdToBs, todayNpt } from '../../lib/format';
+import { addDays, fmtAd, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 
 const CATEGORIES = ['Attendance', 'Leave', 'Payroll', 'People', 'Time', 'Expenses', 'Hiring', 'Learning'];
@@ -60,6 +60,16 @@ export default function ReportsPage() {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('all');
   const [open, setOpen] = useState(null);
+  const [quick, setQuick] = useState(null);
+  const quickTitle = useRef('Report');
+  // A CSV report shown on screen first: the same numbers as a table, with search and a download.
+  const vw = (path, params, file, title) => {
+    if (Object.values(params).some((v) => v === null || v === undefined || v === '')) {
+      toast.info('Pick the dates first.');
+      return;
+    }
+    setQuick({ path, params, file, title });
+  };
 
   const dl = (name, params, file) => {
     if (Object.values(params).some((v) => v === null || v === undefined || v === '')) {
@@ -77,6 +87,8 @@ export default function ReportsPage() {
       <DateField value={to} onChange={setTo} w={170} placeholder="To" {...(from ? { minDate: from } : {})} />
     </Group>
   );
+  const fieldView = (path, file) => () =>
+    from && to ? vw(path, { from, to }, `${file}-${from}_${to}.csv`) : toast.info('Pick the dates first.');
   const fieldCsv = (path, file) => () =>
     from && to
       ? download(`${path}?from=${from}&to=${to}&format=csv`, `${file}-${from}_${to}.csv`).catch((e) => toast.err(e, 'Export failed'))
@@ -92,7 +104,7 @@ export default function ReportsPage() {
       desc: 'One row per employee per day with arrival, departure, hours, overtime, leave and breaks. Ready for a labour inspection.',
       csv: {
         inputs: <BsMonthPicker value={ym} onChange={setYm} />,
-        onExport: () => void dl('register', { bsYear: ym.year, bsMonth: ym.month }, `register-${ym.year}-${ym.month}.csv`),
+        onExport: () => void dl('register', { bsYear: ym.year, bsMonth: ym.month }, `register-${ym.year}-${ym.month}.csv`), onView: () => vw('/reports/register', { bsYear: ym.year, bsMonth: ym.month }, `register-${ym.year}-${ym.month}.csv`),
       },
     },
     {
@@ -103,7 +115,7 @@ export default function ReportsPage() {
       desc: 'Status, clock-in and clock-out, late minutes and overtime for every active employee on one day.',
       csv: {
         inputs: <DateField value={date} onChange={setDate} w={170} />,
-        onExport: () => void dl('daily', { date }, `daily-${date}.csv`),
+        onExport: () => void dl('daily', { date }, `daily-${date}.csv`), onView: () => vw('/reports/daily', { date }, `daily-${date}.csv`),
       },
     },
     {
@@ -112,7 +124,7 @@ export default function ReportsPage() {
       icon: ico(IconClockPlus),
       title: 'Overtime register',
       desc: 'Detected and approved overtime hours by day type and rate.',
-      csv: { inputs: range, onExport: () => void dl('ot', { from, to }, `ot-${from}_${to}.csv`) },
+      csv: { inputs: range, onExport: () => void dl('ot', { from, to }, `ot-${from}_${to}.csv`), onView: () => vw('/reports/ot', { from, to }, `ot-${from}_${to}.csv`) },
     },
     {
       key: 'late',
@@ -120,7 +132,7 @@ export default function ReportsPage() {
       icon: ico(IconClockHour4),
       title: 'Late arrivals and early exits',
       desc: 'Count and minutes per employee across the date range.',
-      csv: { inputs: range, onExport: () => void dl('late-early', { from, to }, `late-early-${from}_${to}.csv`) },
+      csv: { inputs: range, onExport: () => void dl('late-early', { from, to }, `late-early-${from}_${to}.csv`), onView: () => vw('/reports/late-early', { from, to }, `late-early-${from}_${to}.csv`) },
     },
     {
       key: 'exceptions',
@@ -128,7 +140,7 @@ export default function ReportsPage() {
       icon: ico(IconAlertTriangle),
       title: 'Exceptions summary',
       desc: 'Missing punches, absences, late arrivals and overtime flags per day.',
-      csv: { inputs: range, onExport: () => void dl('exceptions-summary', { from, to }, `exceptions-${from}_${to}.csv`) },
+      csv: { inputs: range, onExport: () => void dl('exceptions-summary', { from, to }, `exceptions-${from}_${to}.csv`), onView: () => vw('/reports/exceptions-summary', { from, to }, `exceptions-${from}_${to}.csv`) },
     },
     {
       key: 'breaks',
@@ -137,7 +149,7 @@ export default function ReportsPage() {
       title: 'Breaks',
       feature: 'field',
       desc: 'Every break with its type, start, end, minutes and whether it ran over the limit (up to 92 days).',
-      csv: { inputs: range, onExport: fieldCsv('/field/breaks', 'breaks') },
+      csv: { inputs: range, onExport: fieldCsv('/field/breaks', 'breaks'), onView: fieldView('/field/breaks', 'breaks') },
     },
     {
       key: 'visits',
@@ -146,7 +158,7 @@ export default function ReportsPage() {
       title: 'Field visits',
       feature: 'field',
       desc: 'Client and site visits with place, purpose, arrival, departure, outcome and location (up to 92 days).',
-      csv: { inputs: range, onExport: fieldCsv('/field/visits', 'field-visits') },
+      csv: { inputs: range, onExport: fieldCsv('/field/visits', 'field-visits'), onView: fieldView('/field/visits', 'field-visits') },
     },
     {
       key: 'devices',
@@ -154,7 +166,7 @@ export default function ReportsPage() {
       icon: ico(IconDeviceDesktop),
       title: 'Device health',
       desc: 'Last seen, firmware, punches today and offline status for each terminal.',
-      csv: { onExport: () => void dl('devices', {}, 'devices.csv') },
+      csv: { onExport: () => void dl('devices', {}, 'devices.csv'), onView: () => vw('/reports/devices', {}, 'devices.csv') },
     },
     {
       key: 'punches',
@@ -185,7 +197,7 @@ export default function ReportsPage() {
       icon: ico(IconBeach),
       title: 'Leave balances and liability',
       desc: 'Balance per leave type, with encashment liability at current basic pay.',
-      csv: { onExport: () => void dl('leave-balances', {}, 'leave-balances.csv') },
+      csv: { onExport: () => void dl('leave-balances', {}, 'leave-balances.csv'), onView: () => vw('/reports/leave-balances', {}, 'leave-balances.csv') },
     },
     // Payroll
     {
@@ -471,6 +483,14 @@ export default function ReportsPage() {
                       {r.csv?.inputs ?? null}
                     </Stack>
                   </Group>
+                  {r.csv?.onView ? (
+                    <Button variant="light" leftSection={<IconEye size={16} stroke={1.6} />} onClick={() => {
+                        quickTitle.current = r.title;
+                        r.csv.onView();
+                      }}>
+                      View
+                    </Button>
+                  ) : null}
                   {r.csv ? (
                     <Button variant="default" leftSection={<IconDownload size={16} stroke={1.6} />} onClick={r.csv.onExport}>
                       Export CSV
@@ -492,6 +512,7 @@ export default function ReportsPage() {
         </Paper>
       ))}
       {open?.table ? <TableReportModal title={open.title} spec={open.table} onClose={() => setOpen(null)} /> : null}
+      {quick ? <QuickViewModal title={quick.title ?? quickTitle.current} {...quick} onClose={() => setQuick(null)} /> : null}
     </Stack>
   );
 }
@@ -668,6 +689,70 @@ function TableReportModal({ title, spec, onClose }) {
           </Group>
         ) : null}
         <ReportTable columns={data?.columns ?? []} rows={data?.rows ?? []} loading={loading && !data} />
+      </Stack>
+    </Modal>
+  );
+}
+
+/** Any report on screen: the table the server sends, a search box, and the same report as CSV. */
+function QuickViewModal({ title, path, params, file, onClose }) {
+  const [rows, setRows] = useState(null);
+  const [cols, setCols] = useState([]);
+  const [err, setErr] = useState(null);
+  const [find, setFind] = useState('');
+  useEffect(() => {
+    get(path, params)
+      .then((r) => {
+        setCols(r.columns ?? (r.rows?.[0] ? Object.keys(r.rows[0]).map((k) => ({ key: k, header: k.replace(/_/g, ' ') })) : []));
+        setRows(r.rows ?? r.items ?? []);
+      })
+      .catch((e) => setErr(e.message ?? String(e)));
+  }, [path, JSON.stringify(params)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = (rows ?? []).filter((r) => !find || Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(find.toLowerCase())));
+  const cell = (c, v) => (v === null || v === undefined || v === '' ? '' : c.type === 'date' ? fmtAd(String(v).slice(0, 10)) : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v));
+  const qs = new URLSearchParams({ ...params, format: 'csv' }).toString();
+  return (
+    <Modal opened onClose={onClose} title={<Text fw={600}>{title}</Text>} size="95%" centered>
+      <Stack>
+        <Group justify="space-between">
+          <TextInput placeholder="Search in this report" value={find} onChange={(e) => setFind(e.currentTarget.value)} w={280} />
+          <Group gap="xs">
+            <Text size="sm" c="dimmed">
+              {rows ? `${shown.length} of ${rows.length} rows` : 'Loading…'}
+            </Text>
+            <Button variant="default" leftSection={<IconDownload size={16} />} onClick={() => download(`${path}?${qs}`, file).catch((e) => toast.err(e, 'Export failed'))}>
+              Download CSV
+            </Button>
+          </Group>
+        </Group>
+        {err ? <Text c="red">{err}</Text> : null}
+        <ScrollArea h="70vh">
+          <Table striped highlightOnHover stickyHeader verticalSpacing={6} fz="sm" miw={Math.max(600, cols.length * 130)}>
+            <Table.Thead>
+              <Table.Tr>
+                {cols.map((c) => (
+                  <Table.Th key={c.key}>{c.header}</Table.Th>
+                ))}
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {shown.slice(0, 2000).map((r, i) => (
+                <Table.Tr key={i}>
+                  {cols.map((c) => (
+                    <Table.Td key={c.key} ta={c.type === 'number' ? 'right' : undefined}>
+                      {cell(c, r[c.key])}
+                    </Table.Td>
+                  ))}
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+          {rows && !rows.length ? (
+            <Text c="dimmed" ta="center" py="lg">
+              Nothing in this report for the dates chosen.
+            </Text>
+          ) : null}
+        </ScrollArea>
       </Stack>
     </Modal>
   );

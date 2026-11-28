@@ -2,6 +2,7 @@ import { ActionIcon, Button, Drawer, Group, Menu, Modal, NumberInput, Select, Si
 import { IconDots, IconPencil, IconPlus, IconTrash, IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { shifts as shiftApi } from '../../api';
+import { put } from '../../api/client';
 import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
@@ -53,6 +54,7 @@ const toForm = (s) => ({
 export default function ShiftsPage() {
   const q = useQuery(() => shiftApi.list(), []);
   const [edit, setEdit] = useState(null);
+  const [graceAll, setGraceAll] = useState(null);
   const [del, setDel] = useState(null);
   const [assign, setAssign] = useState(null);
   const [assignEmp, setAssignEmp] = useState(null);
@@ -81,11 +83,52 @@ export default function ShiftsPage() {
         title="Shifts"
         subtitle="Working hours and the rules used to mark people late, half day or absent."
         actions={
-          <Button leftSection={<IconPlus {...ICON} />} onClick={() => setEdit({ ...blank })}>
-            New shift
-          </Button>
+          <Group gap="xs">
+            <Button variant="default" onClick={() => setGraceAll({ in: 10, out: 10 })}>
+              Same grace for everyone
+            </Button>
+            <Button leftSection={<IconPlus {...ICON} />} onClick={() => setEdit({ ...blank })}>
+              New shift
+            </Button>
+          </Group>
         }
       />
+      <Text size="sm" c="dimmed">
+        These are the company&apos;s rules. To give one person a different grace or threshold, open their profile, then
+        Contract &amp; rules.
+      </Text>
+      <Modal opened={!!graceAll} onClose={() => setGraceAll(null)} title="Same grace on every shift" centered>
+        {graceAll ? (
+          <Stack>
+            <Text size="sm">
+              Everyone gets these minutes before being marked late or as leaving early. People with their own rules keep them.
+            </Text>
+            <Group grow>
+              <NumberInput label="Late after (minutes)" min={0} max={240} value={graceAll.in} onChange={(v) => setGraceAll({ ...graceAll, in: Number(v) || 0 })} />
+              <NumberInput label="Early leaving after (minutes)" min={0} max={240} value={graceAll.out} onChange={(v) => setGraceAll({ ...graceAll, out: Number(v) || 0 })} />
+            </Group>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setGraceAll(null)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={async () => {
+                  try {
+                    const r = await put('/shifts/grace-all', { graceInMin: graceAll.in, graceOutMin: graceAll.out });
+                    toast.ok(`Updated ${r.shifts} shifts.`);
+                    setGraceAll(null);
+                    await q.reload();
+                  } catch (e) {
+                    toast.err(e);
+                  }
+                }}
+              >
+                Apply to all shifts
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
+      </Modal>
       <DataTable
         rows={q.data?.shifts ?? []}
         rowKey={(s) => s.id}

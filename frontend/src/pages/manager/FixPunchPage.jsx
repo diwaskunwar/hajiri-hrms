@@ -55,7 +55,7 @@ export default function FixPunchPage() {
   return (
     <Stack gap={0} maw={560}>
       <PageHeader
-        title="Fix a punch"
+        title="Fix clock-in"
         subtitle={
           isHr
             ? 'Add a missed clock-in or clock-out. HR entries apply immediately and are written to the audit log.'

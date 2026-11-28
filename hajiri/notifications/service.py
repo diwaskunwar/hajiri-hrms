@@ -68,13 +68,23 @@ def notify(*, company_id: str | None, template: str, title: str, body: str, user
            to_email: str | None = None) -> None:
     """Always one in_app row; each extra channel is queued for the worker. Call inside the business transaction."""
     data = _json(payload)
-    NotificationOutbox.objects.bulk_create([
+    channels = list(channels)
+    # Someone with a phone or browser registered for push gets every notification there too (hajiri.notifications.push).
+    if Channel.PUSH not in channels and user_id:
+        from .push import has_device
+        if has_device(user_id):
+            channels.append(Channel.PUSH)
+    rows = NotificationOutbox.objects.bulk_create([
         NotificationOutbox(
             company_id=company_id, user_id=user_id, employee_id=employee_id, channel=channel, template=template, title=title,
             body=strip_amounts(body) if channel == Channel.SMS else body, payload=data,
             status=Status.SENT if channel == Channel.IN_APP else Status.QUEUED,
             to_email=to_email if channel != Channel.IN_APP else None)
         for channel in (Channel.IN_APP, *channels)])
+    push_ids = [str(r.pk) for r in rows if r.channel == Channel.PUSH and r.pk and user_id]
+    if push_ids and not in_quiet_hours(_now(), _quiet_hours(company_id)):
+        from .push import send_soon
+        send_soon(push_ids)
 
 
 def user_id_for_employee(employee_id: str) -> str | None:
@@ -349,7 +359,8 @@ def senders_from_env(env: dict | None = None) -> list:
     smtp = e.get('SMTP_URL') or getattr(settings, 'SMTP_URL', '')
     hooks = {channel: webhook_sender(channel, url, secret, e) for channel, url, secret in webhook_config(e)}
     email = SmtpSender(smtp) if smtp else hooks.get('email') or LogSender('email')
-    return [hooks.get('sms') or LogSender('sms'), email, hooks.get('push') or LogSender('push'),
+    from .push import WebPushSender
+    return [hooks.get('sms') or LogSender('sms'), email, hooks.get('push') or WebPushSender(),
             hooks.get('webhook') or LogSender('webhook')]
 
 
@@ -385,13 +396,14 @@ def _quiet_hours(company_id: str | None) -> tuple[str, str]:
     return (v.get('quietHoursStart') or DEFAULT_QUIET[0], v.get('quietHoursEnd') or DEFAULT_QUIET[1])
 
 
-def due_rows(at: datetime, limit: int = 100) -> list[OutboxRow]:
+def due_rows(at: datetime, limit: int = 100, ids: list[str] | None = None) -> list[OutboxRow]:
     """Queued rows whose time has come, with their recipient: the explicit address, else the account's email, else
     the employee's (the row's employee, or the account's own employee record); the phone from that employee."""
     employee = lambda f: Case(When(employee__isnull=False, then=F(f'employee__{f}')),  # noqa: E731
                               default=F(f'user__employee__{f}'))
     qs = (NotificationOutbox.objects
           .filter(status=Status.QUEUED, next_attempt_at__lte=at).exclude(channel=Channel.IN_APP)
+          .filter(**({'pk__in': ids} if ids is not None else {}))
           .annotate(recipient_email=Coalesce('to_email', 'user__email', employee('email')),
                     recipient_phone=employee('phone'))
           .order_by('created_at', 'id')
@@ -400,6 +412,11 @@ def due_rows(at: datetime, limit: int = 100) -> list[OutboxRow]:
     return [OutboxRow(**{**r, 'id': str(r['id']), 'company_id': r['company_id'] and str(r['company_id']),
                          'user_id': r['user_id'] and str(r['user_id']), 'employee_id': r['employee_id'] and str(r['employee_id'])})
             for r in qs]
+
+
+def due_rows_by_id(ids: list[str]) -> list[OutboxRow]:
+    """These queued rows, shaped as the senders take them."""
+    return due_rows(_now() + timedelta(days=3650), len(ids), ids) if ids else []
 
 
 def deliver_queued(senders: list, at: datetime | None = None, limit: int = 100) -> dict:
@@ -471,3 +488,13 @@ def daily_digest(company_id: str, local_date: str) -> dict:
 def payload_of(row: dict) -> dict[str, Any]:
     p = row.get('payload')
     return p if isinstance(p, dict) else {}
+
+
+def clear_done(company_id: str, *, instance_id: str, step: int | None = None) -> int:
+    """A request was decided (or withdrawn): everyone's "please decide" notices for it, for that step or for every
+    step, are marked read, so inboxes and badges only show what still needs someone."""
+    qs = (NotificationOutbox.objects.for_company(company_id)
+          .filter(read_at__isnull=True, template__endswith='.pending', payload__instanceId=str(instance_id)))
+    if step is not None:
+        qs = qs.filter(payload__step=step)
+    return qs.update(read_at=Now())

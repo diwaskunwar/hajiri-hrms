@@ -548,7 +548,7 @@ export default function ApprovalFlowsPage() {
   return (
     <Stack gap="md">
       <PageHeader
-        title="Approval flows"
+        title="Who approves"
         subtitle="Requests go to the line manager unless you set otherwise. Set a chain per request type, add flows for parts of the company, and check that every chain reaches someone."
       />
       <SegmentedControl

@@ -34,7 +34,7 @@ from .payslip_html import render_payslip_html
 from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
 from .salary_sheet import salary_sheet, ssf_sheet_csv
-from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
+from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, FestivalRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
                           DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn, LoanIn,
                           LoanPatchIn, MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
                           SheetQueryIn, StructureIn, StructurePatchIn, StructureVersionIn)
@@ -47,7 +47,7 @@ INPUT_STATUSES = (RunStatus.DRAFT, RunStatus.PREFLIGHT_FAILED, RunStatus.COMPUTE
 __all__ = ['CODE_RE', 'RUN_TYPES', 'require_payroll', 'list_rules', 'create_rule', 'approve_rule', 'list_components', 'check_formulas',
            'create_component', 'update_component', 'list_structures', 'create_structure', 'add_structure_version', 'list_assignments',
            'create_assignment', 'assignment_history', 'get_declaration', 'put_declaration', 'verify_declaration', 'list_loans', 'create_loan', 'list_periods',
-           'create_period', 'list_runs', 'create_run', 'create_bonus_run', 'run_payslips', 'run_detail', 'run_preflight',
+           'create_period', 'list_runs', 'create_run', 'create_bonus_run', 'create_festival_run', 'run_payslips', 'run_detail', 'run_preflight',
            'run_lock_attendance', 'run_missing_days', 'no_shift_report', 'add_inputs', 'list_inputs', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
            'publish', 'reject', 'reopen', 'cancel', 'mark', 'ssf_sheet',
            'salary_sheet_for', 'can_see_payslip', 'list_payslips', 'load_payslip', 'payslip_detail', 'payslip_html', 'has_nul']
@@ -785,6 +785,26 @@ def create_bonus_run(user: AuthUser, body: dict) -> dict:
     r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=RunType.BONUS, params=params, maker_id=user.id)
     audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after={'runType': 'bonus', 'pool': alloc['pool']})
     return {'id': str(r.pk), 'pool': alloc['pool'], 'allocation': alloc['detail']}
+
+
+@transaction.atomic
+def create_festival_run(user: AuthUser, body: dict) -> dict:
+    """An off-cycle run that pays the festival allowance (Labour Act Sec 37, as the payroll rules set it) to everyone
+    not yet paid it this fiscal year, before the festival. The regular run of the festival month then sees it paid."""
+    require_payroll(user)
+    b = plain(validate(FestivalRunIn, body))
+    cid = _cid(user)
+    p = svc.get_period(cid, b['periodId'])
+    _projected_override(user, p['bs_year'], p['bs_month'], b.get('projectedOverride'), 'payroll_run', periodId=p['id'],
+                        runType=RunType.OFF_CYCLE)
+    from engines.bs_calendar import ad_to_bs, fiscal_year_of
+    fy = fiscal_year_of(ad_to_bs(p['start_ad']))
+    if svc.open_festival_run(cid, fy.start_ad, fy.end_ad):
+        raise ConflictError('a festival allowance run for this fiscal year is already open; continue that run instead')
+    r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=RunType.OFF_CYCLE, params={'festival': True},
+                                  notes=b.get('notes') or 'Festival allowance', maker_id=user.id)
+    audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after={'runType': 'off_cycle', 'festival': True})
+    return {'id': str(r.pk)}
 
 
 def run_payslips(run_id: str) -> list[dict]:

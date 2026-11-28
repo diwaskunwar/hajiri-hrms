@@ -330,6 +330,26 @@ def _emp_and_type(user: AuthUser, employee_id: str | None, leave_type_id: str) -
     return emp, t
 
 
+def team_off(company_id: str, employee_id: str, from_: str, to: str) -> list[str]:
+    """Colleagues in the same department, or with the same manager, who are off (approved or waiting) on any of these
+    days: shown before someone asks for leave, so a clash is seen early."""
+    today = date.fromisoformat(npt_today())
+    me = (EmployeeAssignment.objects.for_company(company_id).filter(employee_id=employee_id, valid__contains=today)
+          .values('org_unit_id', 'manager_id').first()) or {}
+    team = Q()
+    if me.get('org_unit_id'):
+        team |= Q(org_unit_id=me['org_unit_id'])
+    if me.get('manager_id'):
+        team |= Q(manager_id=me['manager_id'])
+    if not team:
+        return []
+    mates = (EmployeeAssignment.objects.for_company(company_id).filter(team, valid__contains=today)
+             .exclude(employee_id=employee_id).values('employee_id'))
+    return list(LeaveRequest.objects.for_company(company_id)
+                .filter(status__in=HELD, employee_id__in=mates, from_date__lte=day(to), to_date__gte=day(from_))
+                .order_by('employee__name_en').values_list('employee__name_en', flat=True).distinct()[:8])
+
+
 def preview(user: AuthUser, query: dict) -> dict:
     """GET /leave/preview: the deduction and the balance after it, before submitting (computed line)."""
     q = plain(validate(PreviewQueryIn, query))
@@ -343,13 +363,15 @@ def preview(user: AuthUser, query: dict) -> dict:
               if not hourly and not q.get('halfDay') else None)
     if t['event_days'] is not None:
         left = num(t['event_days']) - event_days_used(emp['id'], t['id'], q['from'], q['to'])
-        return {**calc, 'balance': out(num(t['event_days'])), 'available': out(left), 'balanceAfter': out(left - calc['days'])}
+        return {**calc, 'balance': out(num(t['event_days'])), 'available': out(left), 'balanceAfter': out(left - calc['days']),
+                'teamOff': team_off(emp['company_id'], emp['id'], q['from'], q['to'])}
     allocate_annual_leave(emp['company_id'], npt_today(), emp['id'])
     bal = ledger_balance(emp['id'], t['id'])
     pend = pending_days(emp['id'], t['id'])
     own_bridge = bridge['days'] if bridge and bridge['typeId'] == t['id'] else 0
     return {**calc, 'bridge': bridge, 'balance': out(bal), 'available': out(bal - pend),
-            'balanceAfter': out(bal - pend - calc['days'] - own_bridge)}
+            'balanceAfter': out(bal - pend - calc['days'] - own_bridge),
+            'teamOff': team_off(emp['company_id'], emp['id'], q['from'], q['to'])}
 
 
 # ================================================================ requests

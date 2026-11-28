@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { Brand } from '../../components/Brand';
 import { TwoFactorSetup } from '../../components/TwoFactorSetup';
 import { toast } from '../../lib/toast';
+import { ORG_NAME } from '../../brand.js';
 
 /** The company requires two-step sign-in for this role: set it up before using Hajiri. */
 export default function TwoStepSetupPage() {
@@ -23,7 +24,7 @@ export default function TwoStepSetupPage() {
                 Set up two-step sign-in
               </Title>
               <Text size="sm" c="dimmed" mt={4}>
-                CoreValley requires a second step for your role. It takes a minute and protects salaries and personal records if your
+                {ORG_NAME} requires a second step for your role. It takes a minute and protects salaries and personal records if your
                 password is ever leaked.
               </Text>
             </div>

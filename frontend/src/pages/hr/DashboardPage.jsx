@@ -12,6 +12,7 @@ import {
 import { Link } from 'react-router-dom';
 import { attendance, dashboard as dashApi, shifts as shiftsApi } from '../../api';
 import { ArrivalsRibbon } from '../../components/ArrivalsRibbon';
+import { InboxCard } from '../../components/InboxCard';
 import { StatStrip, TrendBars } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
@@ -60,6 +61,7 @@ export default function DashboardPage() {
           </>
         }
       />
+      <InboxCard title="Needs your attention" />
 
       {d ? (
         <StatStrip

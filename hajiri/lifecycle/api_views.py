@@ -97,6 +97,12 @@ class CaseCancelView(LifecycleView):
         return Response(OK)
 
 
+class CaseBuddyView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_case_buddy', request=dict, responses=dict)
+    def put(self, request, id):
+        return Response(lc.set_buddy(request.user, id, request.data))
+
+
 class CaseTasksView(LifecycleView):
     @extend_schema(operation_id='lifecycle_case_task_add', request=AddTaskIn, responses={201: dict})
     def post(self, request, id):

@@ -253,6 +253,14 @@ class RunIn(serializers.Serializer):
     projectedOverride = ProjectedOverrideIn(required=False)
 
 
+class FestivalRunIn(serializers.Serializer):
+    """An off-cycle run paying the festival allowance (Dashain, or the festival each person chose) ahead of the
+    regular run."""
+    periodId = serializers.UUIDField()
+    notes = text(max=1000, required=False)
+    projectedOverride = ProjectedOverrideIn(required=False)
+
+
 class BonusRunIn(serializers.Serializer):
     periodId = serializers.UUIDField()
     fiscalYearStart = serializers.IntegerField()

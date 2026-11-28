@@ -5,6 +5,7 @@ from . import api
 urlpatterns = [
     # JSON for the React app and Bearer clients (TS paths; DRF views in api.py); fixed names before /<id>
     path('api/v1/workflow/inbox', api.InboxView.as_view(), name='api_inbox'),
+    path('api/v1/workflow/stuck', api.StuckView.as_view(), name='api_workflow_stuck'),
     path('api/v1/workflow/preview', api.PreviewView.as_view(), name='api_preview'),
     path('api/v1/workflow/bulk-approve', api.BulkApproveView.as_view(), name='api_bulk_approve'),
     path('api/v1/workflow/verify', api.VerifyView.as_view(), name='api_verify'),
@@ -20,4 +21,5 @@ urlpatterns = [
     path('api/v1/workflow/<str:id>', api.DetailView.as_view(), name='api_detail'),
     path('api/v1/workflow/<str:id>/approve', api.ApproveView.as_view(), name='api_approve'),
     path('api/v1/workflow/<str:id>/reject', api.RejectView.as_view(), name='api_reject'),
+    path('api/v1/workflow/<str:id>/reassign', api.ReassignView.as_view(), name='api_workflow_reassign'),
 ]

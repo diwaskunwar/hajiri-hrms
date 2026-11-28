@@ -63,7 +63,7 @@ export default function ExceptionsPage() {
   return (
     <Stack gap="md">
       <PageHeader
-        title="Exceptions"
+        title="Needs checking"
         subtitle={`Days with a missing punch, an absence or an overtime flag that payroll has not locked yet. Fix the punch, then recalculate the day.${stillIn > 0 ? ` ${stillIn} people still at work today are not listed.` : ''}`}
         actions={
           <Group gap="xs" wrap="wrap" align="center">

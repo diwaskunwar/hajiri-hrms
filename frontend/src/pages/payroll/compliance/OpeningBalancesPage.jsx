@@ -108,7 +108,7 @@ export default function OpeningBalancesPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Opening balances"
+        title="Starting balances"
         subtitle="Pay and tax from earlier in the fiscal year that Hajiri did not pay: a previous employer for someone who joined mid-year, or months paid by the old system before go-live. They are added to year-to-date so each person's yearly tax is right."
         actions={
           <>

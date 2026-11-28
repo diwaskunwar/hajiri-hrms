@@ -13,6 +13,7 @@ urlpatterns = [
     path(f'{L}/cases/<str:id>', a.CaseView.as_view(), name='api_case'),
     path(f'{L}/cases/<str:id>/cancel', a.CaseCancelView.as_view(), name='api_case_cancel'),
     path(f'{L}/cases/<str:id>/tasks', a.CaseTasksView.as_view(), name='api_case_tasks'),
+    path(f'{L}/cases/<str:id>/buddy', a.CaseBuddyView.as_view(), name='api_case_buddy'),
     path(f'{L}/tasks/<str:id>', a.TaskView.as_view(), name='api_task'),
     path(f'{L}/tasks/<str:id>/comments', a.TaskCommentsView.as_view(), name='api_task_comments'),
     path(f'{L}/my-tasks', a.MyTasksView.as_view(), name='api_my_tasks'),

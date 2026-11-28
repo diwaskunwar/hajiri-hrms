@@ -13,6 +13,7 @@ from hajiri.db.models import Asset, EmployeeExit, ExitInterviewQuestion, Lifecyc
 from hajiri.people.serializers import PatternField, nullish_text, raw_text, text
 
 ASSIGNEES = tuple(LifecycleTask.AssigneeType.values)
+REQUIREMENTS = ('none', 'upload', 'acknowledge')
 CASE_KINDS = tuple(LifecycleCase.Kind.values)
 CASE_STATUSES = tuple(LifecycleCase.Status.values)
 TASK_STATUSES = tuple(LifecycleTask.Status.values)
@@ -62,6 +63,7 @@ class TemplateTaskIn(serializers.Serializer):
     assigneeUserId = _nullish_uuid()
     dueOffsetDays = serializers.IntegerField(min_value=-90, max_value=365, default=0)
     link = _page_link(required=False, allow_null=True)
+    requirement = serializers.ChoiceField(REQUIREMENTS, default='none')
 
     def validate(self, attrs):
         if attrs['assigneeType'] == 'user' and not attrs.get('assigneeUserId'):
@@ -94,6 +96,7 @@ class AddTaskIn(serializers.Serializer):
     assigneeUserId = _nullish_uuid()
     dueDate = _nullish_date()
     link = _page_link(required=False, allow_null=True)
+    requirement = serializers.ChoiceField(REQUIREMENTS, default='none')
 
 
 class UpdateTaskIn(serializers.Serializer):
@@ -102,6 +105,12 @@ class UpdateTaskIn(serializers.Serializer):
     dueDate = _nullish_date()
     assigneeType = serializers.ChoiceField(ASSIGNEES, required=False)
     assigneeUserId = _nullish_uuid()
+    # Closing a task that asks for a file: the upload (purpose onboarding_proof).
+    proofFileId = _nullish_uuid()
+
+
+class BuddyIn(serializers.Serializer):
+    employeeId = _nullish_uuid()
 
 
 @extend_schema_serializer(component_name='LifecycleCommentIn')

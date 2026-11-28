@@ -53,7 +53,7 @@ export default function FeaturesPage() {
   return (
     <Stack gap="md">
       <PageHeader
-        title="Features"
+        title="Modules"
         subtitle="Switch off the parts of Hajiri your company does not use. They disappear from everyone's menu; nothing is deleted, and switching one back on brings its data back."
         actions={
           <>

@@ -14,8 +14,8 @@ from rest_framework.views import APIView
 from hajiri.core.api import FeatureEnabled, IsSignedIn, SameOriginAuthentication
 from hajiri.files.store import stored_file_response
 
-from . import services
-from .serializers import (
+from . import services, work
+from .serializers import (FromTemplateIn, LogTimeIn, TemplateIn,
     AttachmentIn, BoardIn, BoardPatchIn, ChecklistIn, ChecklistPatchIn, CommentIn, MembersIn, TaskIn, TaskPatchIn,
 )
 
@@ -136,3 +136,71 @@ class AttachmentFileView(_TasksView):
     def get(self, request, att_id):
         f = services.attachment_file(request.user, att_id)
         return stored_file_response(f, download=request.query_params.get('download') == '1')
+
+
+# ---------------------------------------------------------------- work tracking (hajiri/tasks/work.py)
+
+def _date_param(v, name):
+    from datetime import date
+    from hajiri.core.errors import BadRequestError
+    try:
+        return date.fromisoformat(v)
+    except (TypeError, ValueError) as e:
+        raise BadRequestError(f'{name} is a date (YYYY-MM-DD)') from e
+
+
+class TaskWatchView(_TasksView):
+    @extend_schema(operation_id='tasks_watch', request=None, responses=dict)
+    def post(self, request, task_id):
+        task, _, _ = services.task_for(request.user, task_id)
+        return Response(work.watch(request.user, task, True))
+
+    @extend_schema(operation_id='tasks_unwatch', responses=dict)
+    def delete(self, request, task_id):
+        task, _, _ = services.task_for(request.user, task_id)
+        return Response(work.watch(request.user, task, False))
+
+
+class TaskTimeView(_TasksView):
+    @extend_schema(operation_id='tasks_log_time', request=LogTimeIn, responses={201: dict})
+    def post(self, request, task_id):
+        from hajiri.core.validation import plain, validate
+        task, _, _ = services.task_for(request.user, task_id)
+        return _created(work.log_time(request.user, task, plain(validate(LogTimeIn, request.data))))
+
+
+class CalendarView(_TasksView):
+    @extend_schema(operation_id='tasks_calendar', responses=dict)
+    def get(self, request):
+        q = request.query_params
+        return Response(work.calendar_tasks(request.user, _date_param(q.get('from'), 'from'), _date_param(q.get('to'), 'to')))
+
+
+class TemplatesView(_TasksView):
+    @extend_schema(operation_id='tasks_templates', responses=dict)
+    def get(self, request):
+        board_id = request.query_params.get('board')
+        board = services.board_for(request.user, board_id)[0] if board_id else None
+        return Response({'templates': work.templates(request.user, board)})
+
+    @extend_schema(operation_id='tasks_template_create', request=TemplateIn, responses={201: dict})
+    def post(self, request):
+        from hajiri.core.validation import plain, validate
+        board_id = request.query_params.get('board')
+        board, access = services.board_for(request.user, board_id) if board_id else (None, None)
+        return _created({'template': work.save_template(request.user, board, access, plain(validate(TemplateIn, request.data)))})
+
+
+class TemplateView(_TasksView):
+    @extend_schema(operation_id='tasks_template_delete', responses={204: None})
+    def delete(self, request, template_id):
+        work.delete_template(request.user, template_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class BoardFromTemplateView(_TasksView):
+    @extend_schema(operation_id='tasks_from_template', request=FromTemplateIn, responses={201: dict})
+    def post(self, request, board_id, template_id):
+        from hajiri.core.validation import plain, validate
+        board, _ = services.board_for(request.user, board_id)
+        return _created({'task': work.from_template(request.user, board, template_id, plain(validate(FromTemplateIn, request.data)))})

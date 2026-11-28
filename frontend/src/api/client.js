@@ -1,3 +1,4 @@
+import { clearQueryCache, markQueriesStale } from '../lib/queryCache';
 /** Typed fetch wrapper: JSON in/out, cookie session, normalised errors, 401 → login, 403 password-change → change page. */
 export class ApiError extends Error {
   constructor(status, message, details, issues, suggestion) {
@@ -51,6 +52,13 @@ export function normalizeError(status, data) {
 }
 
 export async function api(method, path, body, opts = {}) {
+  if (method !== 'GET') {
+    markQueriesStale();
+    // Lets always-on counts (sidebar badges) refresh after a change, without polling on every page.
+    if (typeof window !== 'undefined') setTimeout(() => window.dispatchEvent(new Event('hj:data-changed')), 0);
+    // Signing in or out, or switching company: nothing cached may show the previous account's data.
+    if (path.startsWith('/auth/') || path.includes('compan')) clearQueryCache();
+  }
   const init = { method, credentials: 'include', headers: { ...(opts.headers ?? {}) } };
   if (body !== undefined) {
     if (typeof body === 'string' || body instanceof FormData) init.body = body;
@@ -66,6 +74,7 @@ export async function api(method, path, body, opts = {}) {
     throw new ApiError(0, 'No connection. Please check your network and try again.');
   }
   if (res.status === 401 && !path.startsWith('/auth/login')) {
+    clearQueryCache();
     await drain(res);
     for (const l of unauthorizedListeners) l();
     throw new ApiError(401, 'Your session has ended. Please sign in again.');
@@ -86,6 +95,11 @@ export async function api(method, path, body, opts = {}) {
     if (res.status === 403 && err.message === PASSWORD_CHANGE_MESSAGE) for (const l of passwordListeners) l();
     if (res.status === 403 && err.message === TWO_FACTOR_SETUP_MESSAGE) for (const l of twoFactorListeners) l();
     throw err;
+  }
+  // Every API answer is JSON. Anything else (an HTML page) means the request reached the wrong server, e.g. the dev
+  // proxy pointing at another app; say so instead of failing later on a string.
+  if (data !== null && typeof data !== 'object') {
+    throw new ApiError(502, 'The server answered with something other than Hajiri data. Check that the backend is running (python manage.py runserver 127.0.0.1:8000).');
   }
   return data;
 }
@@ -136,4 +150,38 @@ export function errorMessage(e) {
   if (e instanceof ApiError) return e.message;
   if (e instanceof Error) return e.message;
   return 'Something went wrong. Please try again.';
+}
+
+/** POST a JSON body and save the file the server answers (journal exports). The filename comes from the server. */
+export async function downloadPost(path, body, fallbackName) {
+  const res = await fetch(`/api/v1${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (res.status === 401) {
+    await drain(res);
+    for (const l of unauthorizedListeners) l();
+    throw new ApiError(401, 'Your session has ended. Please sign in again.');
+  }
+  if (!res.ok) {
+    const text = await res.text();
+    let data = text;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      /* plain text */
+    }
+    throw normalizeError(res.status, data);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

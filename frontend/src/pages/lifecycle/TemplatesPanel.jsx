@@ -17,7 +17,7 @@ import {
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { auth as authApi } from '../../api';
-import { ASSIGNEE_LABEL, lifecycle } from '../../api/lifecycle';
+import { ASSIGNEE_LABEL, lifecycle, REQUIREMENT_LABEL } from '../../api/lifecycle';
 import { DataTable } from '../../components/DataTable';
 import { SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
@@ -56,6 +56,7 @@ export function TemplatesPanel({ kind }) {
               assigneeUserId: x.assignee_user_id ?? null,
               dueOffsetDays: x.due_offset_days ?? 0,
               link: x.link ?? null,
+              requirement: x.requirement ?? 'none',
             })),
           }
         : { kind, name: '', description: '', isDefault: false, active: true, tasks: [{ title: '', assigneeType: 'hr', dueOffsetDays: 0 }] },
@@ -216,7 +217,7 @@ export function TemplatesPanel({ kind }) {
                       <IconTrash {...ICON} />
                     </ActionIcon>
                   </Group>
-                  <SimpleGrid cols={{ base: 1, sm: 3 }}>
+                  <SimpleGrid cols={{ base: 1, sm: 4 }}>
                     <Select
                       label="Who does it"
                       value={t.assigneeType}
@@ -247,6 +248,13 @@ export function TemplatesPanel({ kind }) {
                       max={365}
                       onChange={(v) => setTask(i, { dueOffsetDays: Number(v) || 0 })}
                       description={offsetText(t.dueOffsetDays, kind)}
+                    />
+                    <Select
+                      label="To finish it"
+                      value={t.requirement ?? 'none'}
+                      allowDeselect={false}
+                      onChange={(v) => v && setTask(i, { requirement: v })}
+                      data={Object.entries(REQUIREMENT_LABEL).map(([value, label]) => ({ value, label }))}
                     />
                   </SimpleGrid>
                   <SimpleGrid cols={{ base: 1, sm: 2 }}>

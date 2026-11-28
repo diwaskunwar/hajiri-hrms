@@ -3,14 +3,16 @@ import '@fontsource-variable/jetbrains-mono';
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
 import '@mantine/spotlight/styles.css';
-import './styles.css';
+import './styles/base.css';
+import './styles/themes.css';
+import './styles/design.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { BrowserRouter } from 'react-router-dom';
-import { theme } from './theme';
+import { PreferencesProvider } from './lib/preferences';
 import { AuthProvider } from './auth/AuthProvider';
+import { LanguageProvider } from './components/LanguageProvider';
 import { App } from './App';
 
 document.documentElement.lang = 'en';
@@ -43,13 +45,15 @@ window.addEventListener('vite:preloadError', (event) => {
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <MantineProvider theme={theme} defaultColorScheme="light">
-      <Notifications position="bottom-right" />
-      <AuthProvider>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
-      </AuthProvider>
-    </MantineProvider>
+    <AuthProvider>
+      <PreferencesProvider>
+        <Notifications position="bottom-right" />
+        <LanguageProvider>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </LanguageProvider>
+      </PreferencesProvider>
+    </AuthProvider>
   </StrictMode>,
 );

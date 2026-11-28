@@ -39,7 +39,8 @@ TaskStatus = LifecycleTask.Status
 ExitStatus = EmployeeExit.Status
 POLICY_KEY = 'lifecycle.policy'
 TASK_COLS = ('id', 'case_id', 'company_id', 'employee_id', 'sort', 'title', 'description', 'department', 'assignee_type',
-             'assignee_user_id', 'due_date', 'link', 'status', 'note', 'done_by', 'done_at', 'created_at')
+             'assignee_user_id', 'due_date', 'link', 'status', 'note', 'done_by', 'done_at', 'created_at', 'requirement',
+             'proof_file_id', 'acknowledged_at')
 
 
 # ---------------------------------------------------------------- policy
@@ -125,7 +126,7 @@ def task_row(r: dict | None) -> dict | None:
     if r is None:
         return None
     out = dict(r)
-    for k in ('id', 'case_id', 'company_id', 'employee_id', 'assignee_user_id', 'done_by'):
+    for k in ('id', 'case_id', 'company_id', 'employee_id', 'assignee_user_id', 'done_by', 'proof_file_id'):
         if out.get(k) is not None:
             out[k] = str(out[k])
     return out
@@ -158,7 +159,17 @@ def responsible_users(t: dict) -> list[str]:
     if kind == 'employee':
         u = user_id_for_employee(t['employee_id'])
         return [u] if u else []
+    if kind == 'buddy':
+        b = buddy_of(t['company_id'], t['case_id'])
+        u = user_id_for_employee(b) if b else None
+        return [u] if u else user_ids_with_role(t['company_id'], 'hr')
     return [str(t['assignee_user_id'])] if t.get('assignee_user_id') else user_ids_with_role(t['company_id'], 'hr')
+
+
+def buddy_of(company_id, case_id) -> str | None:
+    """The employee id of the case's onboarding buddy, if one is named."""
+    b = LifecycleCase.objects.for_company(company_id).filter(pk=case_id).values_list('buddy_employee_id', flat=True).first()
+    return str(b) if b else None
 
 
 def manages_now_or_soon(manager_employee_id: str, employee_id: str) -> bool:
@@ -180,6 +191,8 @@ def can_complete_task(user: AuthUser, t: dict) -> bool:
         return user.employee_id == str(t['employee_id'])
     if kind == 'manager':
         return bool(user.employee_id) and manages_now_or_soon(user.employee_id, str(t['employee_id']))
+    if kind == 'buddy':
+        return bool(user.employee_id) and buddy_of(t['company_id'], t['case_id']) == user.employee_id
     return str(t.get('assignee_user_id')) == user.id
 
 
@@ -192,6 +205,8 @@ def can_view_case(user: AuthUser, c: dict) -> bool:
     if user.employee_id == str(c['employee_id']):
         return True
     if user.employee_id and has_role(user, 'manager') and manages_now_or_soon(user.employee_id, str(c['employee_id'])):
+        return True
+    if user.employee_id and buddy_of(c['company_id'], c['id']) == user.employee_id:
         return True
     return LifecycleTask.objects.filter(case_id=c['id'], assignee_type=LifecycleTask.AssigneeType.USER, assignee_user_id=user.id).exists()
 
@@ -234,7 +249,7 @@ def start_case(*, company_id: str, employee_id: str, kind: str, anchor_date, sta
         LifecycleTask.objects.bulk_create([
             LifecycleTask(case=case, company_id=company_id, employee_id=employee_id, sort=x.sort, title=x.title, description=x.description,
                           department=x.department, assignee_type=x.assignee_type, assignee_user_id=x.assignee_user_id,
-                          due_date=anchor + timedelta(days=x.due_offset_days), link=x.link)
+                          due_date=anchor + timedelta(days=x.due_offset_days), link=x.link, requirement=x.requirement)
             for x in LifecycleTemplateTask.objects.filter(template_id=template_id).order_by('sort')])
     audit('start', 'lifecycle_case', actor_id=started_by, row_id=case_id,
           after={'kind': kind, 'employeeId': str(employee_id), 'templateId': template_id})

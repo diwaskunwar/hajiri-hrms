@@ -360,17 +360,36 @@ def checkin(user: AuthUser, goal_id: str, body: dict) -> None:
 
 # ---------------------------------------------------------------- KPI library
 
-KPI_VALUES = ('id', 'designation', 'title', 'description', 'measure', 'default_target', 'unit', 'active')
+KPI_VALUES = ('id', 'designation', 'family_id', 'title', 'description', 'measure', 'default_target', 'unit', 'active')
 
 
-def list_kpis(user: AuthUser, designation: str | None = None) -> list[dict]:
+def _family_in(company_id: str, family_id) -> str | None:
+    from hajiri.db.models import JobFamily
+    if not family_id:
+        return None
+    if not JobFamily.objects.for_company(company_id).filter(pk=family_id).exists():
+        raise NotFoundError('job family not found')
+    return str(family_id)
+
+
+def list_kpis(user: AuthUser, designation: str | None = None, family: str | None = None) -> list[dict]:
+    """The KPI library: company-wide KPIs, a designation's own, and its job family's (by designation name), or one
+    family's (?family=<id>)."""
+    from hajiri.db.models import Designation
+    company_id = company_id_of(user)
     d = validate(s.DesignationIn, {'designation': designation}).get('designation') if designation else None
-    qs = PerfKpi.objects.for_company(company_id_of(user))
+    qs = PerfKpi.objects.for_company(company_id).annotate(family_name=F('family__name_en'))
     if not has_role(user, 'hr'):
         qs = qs.filter(active=True)
-    if d:
-        qs = qs.filter(Q(designation__isnull=True) | Q(designation__iexact=d))
-    return plain_rows(qs.order_by(F('designation').asc(nulls_first=True), 'title').values(*KPI_VALUES))
+    if family:
+        qs = qs.filter(family_id=as_uuid(family))
+    elif d:
+        fam = (Designation.objects.for_company(company_id).filter(name_en__iexact=d, family__isnull=False)
+               .values_list('family_id', flat=True).first())
+        qs = qs.filter(Q(designation__isnull=True, family__isnull=True) | Q(designation__iexact=d)
+                       | (Q(family_id=fam) if fam else Q(pk__in=[])))
+    return plain_rows(qs.order_by(F('family__name_en').asc(nulls_first=True), F('designation').asc(nulls_first=True), 'title')
+                      .values(*KPI_VALUES, 'family_name'))
 
 
 def get_kpi(user: AuthUser, kpi_id: str) -> dict:
@@ -392,7 +411,8 @@ def _require_hr(user: AuthUser) -> None:
 def create_kpi(user: AuthUser, body: dict) -> str:
     _require_hr(user)
     b = validate(s.KpiIn, body)
-    k = PerfKpi.objects.create(company_id=company_id_of(user), designation=b.get('designation') or None, title=b['title'],
+    k = PerfKpi.objects.create(company_id=company_id_of(user), designation=b.get('designation') or None,
+                               family_id=_family_in(company_id_of(user), b.get('familyId')), title=b['title'],
                                description=b.get('description'), measure=b['measure'], default_target=b['defaultTarget'],
                                unit=b.get('unit'), active=b['active'])
     return str(k.id)
@@ -404,6 +424,8 @@ def update_kpi(user: AuthUser, kpi_id: str, body: dict) -> None:
     kpi_id = parse_uuid(kpi_id)
     changes = _changes(b, {'designation': 'designation', 'title': 'title', 'description': 'description', 'measure': 'measure',
                            'defaultTarget': 'default_target', 'unit': 'unit', 'active': 'active'}, blank_to_null=True)
+    if 'familyId' in b:
+        changes['family_id'] = _family_in(company_id_of(user), b['familyId'])
     if changes and not PerfKpi.objects.for_company(company_id_of(user)).filter(pk=kpi_id).update(**changes):
         raise NotFoundError('KPI not found')
 

@@ -8,6 +8,7 @@ import {
   Drawer,
   Group,
   MultiSelect,
+  NumberInput,
   Select,
   Stack,
   TagsInput,
@@ -15,18 +16,19 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { IconPaperclip, IconTrash, IconX } from '@tabler/icons-react';
+import { IconBell, IconBellOff, IconPaperclip, IconPlus, IconRepeat, IconTrash, IconX } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { PRIORITY_LABEL, tasks as tasksApi } from '../../api/tasks';
+import { performance as perfApi } from '../../api/performance';
+import { commentParts, PRIORITY_LABEL, REPEAT_LABEL, tasks as tasksApi } from '../../api/tasks';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { FileUpload } from '../../components/FileUpload';
-import { fmtDateShort, relativeTime } from '../../lib/format';
+import { fmtDateShort, minutesToHm, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 /** One task: edit its details, move it, tick its checklist, comment and attach files. */
-export function TaskDrawer({ taskId, onClose, onChanged }) {
+export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask }) {
   const { user } = useAuth();
   const q = useQuery(() => tasksApi.get(taskId), [taskId], { enabled: !!taskId });
   const d = q.data;
@@ -34,6 +36,11 @@ export function TaskDrawer({ taskId, onClose, onChanged }) {
   const [desc, setDesc] = useState('');
   const [newItem, setNewItem] = useState('');
   const [comment, setComment] = useState('');
+  const [newSub, setNewSub] = useState('');
+  const [mentionIds, setMentionIds] = useState({});
+  const [mins, setMins] = useState(30);
+  const goals = useQuery(() => perfApi.goals({}).catch(() => ({ goals: [] })), []);
+  const goalOptions = (goals.data?.goals ?? []).map((g) => ({ value: g.id, label: g.title }));
   useEffect(() => {
     if (d) {
       setTitle(d.task.title);
@@ -70,6 +77,23 @@ export function TaskDrawer({ taskId, onClose, onChanged }) {
     <Drawer opened={!!taskId} onClose={onClose} position="right" size="lg" title={<Text fw={600}>{d?.board.name ?? 'Task'}</Text>}>
       {d ? (
         <Stack gap="md">
+          <Group justify="space-between">
+            {d.parent ? (
+              <Anchor size="sm" onClick={() => onOpenTask?.(d.parent.id)}>
+                Part of: {d.parent.title}
+              </Anchor>
+            ) : (
+              <span />
+            )}
+            <Button
+              size="xs"
+              variant={d.watching ? 'light' : 'default'}
+              leftSection={d.watching ? <IconBellOff size={14} /> : <IconBell size={14} />}
+              onClick={() => void run(() => (d.watching ? tasksApi.unwatch(d.task.id) : tasksApi.watch(d.task.id)))}
+            >
+              {d.watching ? 'Stop following' : 'Follow'}
+            </Button>
+          </Group>
           <TextInput
             label="Title"
             value={title}
@@ -107,6 +131,40 @@ export function TaskDrawer({ taskId, onClose, onChanged }) {
               <TextInput label="Assigned to" value="You" readOnly />
             )}
           </Group>
+          <Group grow align="flex-start">
+            <DateField label="Starts" value={d.startDate} onChange={(v) => void update({ startDate: v })} />
+            <Select
+              label="Repeat"
+              leftSection={<IconRepeat size={14} />}
+              placeholder="Does not repeat"
+              clearable
+              data={Object.entries(REPEAT_LABEL).map(([value, label]) => ({ value, label }))}
+              value={d.recurrence?.freq ?? null}
+              onChange={(v) => {
+                if (v && !d.task.due_date) {
+                  toast.err('Set a due date first: the next one is counted from it.');
+                  return;
+                }
+                void update({ recurrence: v ? { freq: v, interval: 1 } : null });
+              }}
+            />
+          </Group>
+          {d.recurrence ? (
+            <Text size="xs" c="dimmed">
+              When this is done, the next one is added automatically.
+            </Text>
+          ) : null}
+          {goalOptions.length || d.goal ? (
+            <Select
+              label="Helps with goal"
+              placeholder="No goal"
+              clearable
+              searchable
+              data={d.goal && !goalOptions.some((g) => g.value === d.goal.id) ? [{ value: d.goal.id, label: d.goal.title }, ...goalOptions] : goalOptions}
+              value={d.goal?.id ?? null}
+              onChange={(v) => void update({ goalId: v })}
+            />
+          ) : null}
           <TagsInput
             label="Labels"
             value={d.task.labels}
@@ -122,6 +180,66 @@ export function TaskDrawer({ taskId, onClose, onChanged }) {
             onChange={(e) => setDesc(e.currentTarget.value)}
             onBlur={() => desc !== (d.task.description ?? '') && void update({ description: desc || null })}
           />
+
+          {!d.parent ? (
+            <>
+              <Divider
+                label={`Smaller steps${d.subtasks.length ? ` (${d.subtasks.filter((x) => x.completed_at).length}/${d.subtasks.length})` : ''}`}
+                labelPosition="left"
+              />
+              <Stack gap={6}>
+                {d.subtasks.map((st) => (
+                  <Group key={st.id} justify="space-between" wrap="nowrap">
+                    <Checkbox
+                      checked={!!st.completed_at}
+                      aria-label={`Done: ${st.title}`}
+                      onChange={(e) => {
+                        const done = d.board.columns.find((c) => c.done)?.id;
+                        const first = d.board.columns[0]?.id;
+                        void run(() => tasksApi.update(st.id, { columnId: e.currentTarget.checked ? done : first }));
+                      }}
+                      label={
+                        <Anchor size="sm" onClick={() => onOpenTask?.(st.id)} {...(st.completed_at ? { td: 'line-through', c: 'dimmed' } : {})}>
+                          {st.title}
+                        </Anchor>
+                      }
+                    />
+                  </Group>
+                ))}
+                <TextInput
+                  placeholder="Add a smaller step and press Enter"
+                  leftSection={<IconPlus size={14} />}
+                  value={newSub}
+                  onChange={(e) => setNewSub(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newSub.trim()) {
+                      const t = newSub.trim();
+                      setNewSub('');
+                      void run(() => tasksApi.create(d.board.id, { title: t, parentId: d.task.id }));
+                    }
+                  }}
+                />
+              </Stack>
+            </>
+          ) : null}
+
+          <Divider label={`Time spent${d.minutesLogged ? `: ${minutesToHm(d.minutesLogged)}` : ''}`} labelPosition="left" />
+          <Group gap="xs" align="flex-end">
+            <NumberInput label="Minutes" value={mins} onChange={(v) => setMins(Number(v) || 0)} min={1} max={1440} step={15} w={120} />
+            <Button
+              size="sm"
+              variant="light"
+              disabled={!(mins > 0)}
+              onClick={() =>
+                void run(async () => {
+                  await tasksApi.logTime(d.task.id, { date: todayNpt(), durationMin: mins });
+                  toast.ok('Added to your timesheet for today.');
+                })
+              }
+            >
+              Add to my timesheet
+            </Button>
+          </Group>
 
           <Divider
             label={`Checklist${d.checklist.length ? ` (${d.checklist.filter((c) => c.done).length}/${d.checklist.length})` : ''}`}
@@ -207,10 +325,33 @@ export function TaskDrawer({ taskId, onClose, onChanged }) {
                   </Text>
                 </Group>
                 <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-                  {c.body}
+                  {commentParts(c.body).map((p, i) =>
+                    typeof p === 'string' ? (
+                      p
+                    ) : (
+                      <Text key={i} span fw={600} c="brand">
+                        @{p.mention}
+                      </Text>
+                    ),
+                  )}
                 </Text>
               </div>
             ))}
+            {memberOptions.length > 1 ? (
+              <Select
+                size="xs"
+                placeholder="Mention someone (they get a notification)"
+                data={memberOptions.filter((m) => m.value !== user?.id)}
+                value={null}
+                onChange={(v) => {
+                  const m = memberOptions.find((x) => x.value === v);
+                  if (!m) return;
+                  setMentionIds((x) => ({ ...x, [m.label]: m.value }));
+                  setComment((c) => `${c}${c && !c.endsWith(' ') ? ' ' : ''}@${m.label} `);
+                }}
+                searchable
+              />
+            ) : null}
             <Textarea
               placeholder="Write a comment"
               autosize
@@ -223,8 +364,11 @@ export function TaskDrawer({ taskId, onClose, onChanged }) {
                 size="xs"
                 disabled={!comment.trim()}
                 onClick={() => {
-                  const b = comment.trim();
+                  // "@Name" typed through the picker becomes a mention the server can notify.
+                  let b = comment.trim();
+                  for (const [name, id] of Object.entries(mentionIds)) b = b.split(`@${name}`).join(`@[${name}](${id})`);
                   setComment('');
+                  setMentionIds({});
                   void run(() => tasksApi.comment(d.task.id, b));
                 }}
               >

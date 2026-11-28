@@ -275,12 +275,16 @@ def create_employee(user: AuthUser, body: dict) -> str:
     validate_refs(company_id, b)
     if b.get('pan'):
         assert_pan_free(company_id, b['pan'])
+    from hajiri.workforce.work_week import defaults_for
+    start = defaults_for(company_id, b.get('branchId'))   # company / branch defaults unless the form says otherwise
+    if 'shiftId' not in b and start['shiftId']:
+        b['shiftId'] = start['shiftId']
     with transaction.atomic():
         emp = Employee.objects.create(
             company_id=company_id, emp_code=b['empCode'], name_en=b['nameEn'], name_ne=b.get('nameNe'), gender=b.get('gender'),
             dob=b.get('dob'), marital_status=b.get('maritalStatus'), join_date=b.get('joinDate'), designation=b.get('designation'),
             grade=b.get('grade'), phone=b.get('phone'), email=b.get('email'), ot_eligible=b.get('otEligible', True),
-            weekly_off_days=b.get('weeklyOffDays', [6]), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
+            weekly_off_days=b.get('weeklyOffDays', start['weeklyOffDays']), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
             pf_id=b.get('pfId'), cit_id=b.get('citId'), bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'),
             is_resident=b.get('isResident', True), remote_area_class=b.get('remoteAreaClass'), disability=b.get('disability', False),
             festival_month=b.get('festivalMonth'), probation_end=b.get('probationEnd'), work_from_home=b.get('workFromHome', False))
@@ -497,6 +501,8 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
     if errors or dry_run:
         return (400 if errors else 200), {'imported': 0, 'valid': len(valid), 'errors': errors}
     imported = 0
+    from hajiri.workforce.work_week import defaults_for
+    start = defaults_for(company_id)
     with transaction.atomic():
         for b in valid:
             try:
@@ -506,7 +512,8 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
                         dob=b.get('dob'), marital_status=b.get('maritalStatus'), join_date=b.get('joinDate'),
                         designation=b.get('designation'), grade=b.get('grade'), phone=b.get('phone'), email=b.get('email'),
                         ot_eligible=b.get('otEligible', True), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
-                        bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'), work_from_home=b.get('workFromHome', False))
+                        bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'), work_from_home=b.get('workFromHome', False),
+                        weekly_off_days=start['weeklyOffDays'])
             except IntegrityError as e:
                 if getattr(getattr(e, '__cause__', None), 'sqlstate', None) != '23505':
                     raise
@@ -519,6 +526,8 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
             frm = _d(b.get('joinDate')) or npt_today()
             EmployeeAssignment.objects.create(employee_id=id_, valid=DateRange(frm, None),
                                               employment_type=EmployeeAssignment.EmploymentType.REGULAR)
+            if start['shiftId']:
+                ShiftAssignment.objects.create(employee_id=id_, shift_id=start['shiftId'], valid=DateRange(frm, None))
             if b.get('designation'):
                 link_designation(id_)
             details = {**({'designation': b['designation']} if b.get('designation') else {}), **({'grade': b['grade']} if b.get('grade') else {})}

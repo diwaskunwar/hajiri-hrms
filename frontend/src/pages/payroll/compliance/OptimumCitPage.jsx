@@ -60,7 +60,7 @@ export default function OptimumCitPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Optimum CIT"
+        title="Best CIT amount"
         subtitle="The Citizen Investment Trust contribution that brings each person's tax lowest this year. Retirement savings (SSF, PF, CIT) reduce taxable income up to one third of income or NPR 5,00,000. Confirm the limits with your accountant."
       />
       <StatStrip

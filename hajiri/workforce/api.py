@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from hajiri.core.api import SameOriginAuthentication
 
-from . import allowances, catalog, org, placement, reports, rotation, shopfloor, working_time
+from . import allowances, catalog, org, placement, reports, rotation, shopfloor, work_week, working_time
 from .serializers import (
     AllowanceEndIn, AllowanceRuleIn, ApplyIn, CategoryIn, ContractorIn, CostCentreIn, CrewIn, DevicePinIn, MembersIn,
     PatternIn,
@@ -192,6 +192,20 @@ class RotationApplyView(ApiView):
     def post(self, request):
         """Write the crews' patterns into the roster over a date range (dryRun: true previews without writing)."""
         return Response(rotation.apply_rotation(request.user, request.data))
+
+
+class WorkWeekView(ApiView):
+    @extend_schema(operation_id='workforce_work_week', responses=dict)
+    def get(self, request):
+        """Company and branch defaults, who is on which weekly days off and shift, and who differs from the default."""
+        return Response(work_week.overview(request.user))
+
+
+class WorkWeekApplyView(ApiView):
+    @extend_schema(operation_id='workforce_work_week_apply', request=work_week.ApplyIn, responses=dict)
+    def post(self, request):
+        """Give a group the same weekly days off and/or shift (dryRun: true previews without writing)."""
+        return Response(work_week.apply(request.user, request.data))
 
 
 class WorkingTimeView(ApiView):

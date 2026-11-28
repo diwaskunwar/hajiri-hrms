@@ -194,7 +194,7 @@ export default function OrgStructurePage() {
   return (
     <Stack gap="xl">
       <PageHeader
-        title="Org structure"
+        title="Departments"
         subtitle="Departments, teams, branches and designations. They drive approvals, reports and the org chart."
       />
 

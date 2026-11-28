@@ -22,6 +22,28 @@ def _body(request):
     return request.data if request.data is not None else {}
 
 
+class StuckView(APIView):
+    """GET /api/v1/workflow/stuck?hours=48: requests waiting too long at their current step (HR)."""
+
+    @extend_schema(operation_id='workflow_stuck', responses=dict)
+    def get(self, request):
+        from . import stuck
+        try:
+            hours = float(request.query_params.get('hours') or 48)
+        except ValueError:
+            hours = 48
+        return Response(stuck.stuck(request.user, hours))
+
+
+class ReassignView(APIView):
+    """POST /api/v1/workflow/<id>/reassign {userId, reason}: give the current step to a named person (HR)."""
+
+    @extend_schema(operation_id='workflow_reassign', request=dict, responses=dict)
+    def post(self, request, id):
+        from . import stuck
+        return Response(stuck.reassign(request.user, id, request.data))
+
+
 class InboxView(APIView):
     """GET /api/v1/workflow/inbox: everything the caller can decide now, in the active company."""
 

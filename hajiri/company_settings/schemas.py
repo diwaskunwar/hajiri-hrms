@@ -3,6 +3,7 @@ per setting key, with the TS defaults, bounds and messages. Validating `{}` give
 from __future__ import annotations
 
 import hashlib
+import uuid
 import json
 
 from rest_framework import serializers
@@ -84,6 +85,10 @@ class NotificationsPolicyIn(serializers.Serializer):
     slaHours = _int(min_value=1, max_value=168, default=24)
     escalationHours = _int(min_value=1, max_value=336, default=48)
     digestTime = HhmmField(default='10:45')
+    # Push reminders to people who have not clocked in N minutes after their shift starts, or not clocked out N
+    # minutes after it ends (0 = off). One of each per person per day.
+    clockInReminderMin = _int(min_value=0, max_value=240, default=15)
+    clockOutReminderMin = _int(min_value=0, max_value=240, default=30)
 
 
 class WorkingTimePolicyIn(serializers.Serializer):
@@ -122,6 +127,90 @@ class SecurityPolicyIn(serializers.Serializer):
         return list(dict.fromkeys(value))
 
 
+_WORDING_MAX = 2000
+
+
+class _WordingField(serializers.Field):
+    """{"text on screen": "show this instead"}: both sides plain text, at most 300 characters, at most 2000 pairs."""
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict):
+            raise serializers.ValidationError('Expected an object of text pairs.')
+        if len(data) > _WORDING_MAX:
+            raise serializers.ValidationError(f'At most {_WORDING_MAX} wording changes.')
+        out = {}
+        for k, v in data.items():
+            if not isinstance(k, str) or not isinstance(v, str):
+                raise serializers.ValidationError('Each wording change is text to text.')
+            k, v = ' '.join(k.split()), v.strip()
+            if not k or not v:
+                continue
+            if len(k) > 300 or len(v) > 300:
+                raise serializers.ValidationError('Each text is at most 300 characters.')
+            out[k] = v
+        return out
+
+    def to_representation(self, value):
+        return value
+
+
+class WordingIn(serializers.Serializer):
+    en = _WordingField(default=dict)
+    ne = _WordingField(default=dict)
+
+
+class LanguagePolicyIn(serializers.Serializer):
+    # The language and numerals a person sees until they pick their own; and the company's own words for any label.
+    defaultLanguage = serializers.ChoiceField(('en', 'ne'), default='en')
+    numerals = serializers.ChoiceField(('latin', 'devanagari'), default='latin')
+    allowPersonalChoice = JsonBool(default=True)
+    wording = WordingIn(default=lambda: {'en': {}, 'ne': {}})
+
+
+class _BranchDefaultsField(serializers.Field):
+    """{branchId: {weeklyOffDays?: [0-6], defaultShiftId?: uuid}}: one branch's own defaults for new employees."""
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or len(data) > 300:
+            raise serializers.ValidationError('Expected branch defaults (at most 300 branches).')
+        out = {}
+        for k, v in data.items():
+            try:
+                bid = str(uuid.UUID(str(k)))
+            except ValueError:
+                raise serializers.ValidationError('Each branch is a branch id.') from None
+            if not isinstance(v, dict):
+                raise serializers.ValidationError('Each branch has weeklyOffDays and/or defaultShiftId.')
+            row = {}
+            if v.get('weeklyOffDays') is not None:
+                days = v['weeklyOffDays']
+                if not isinstance(days, list) or any(not isinstance(d, int) or isinstance(d, bool) or not 0 <= d <= 6 for d in days):
+                    raise serializers.ValidationError('Weekly days off are numbers 0 (Sunday) to 6 (Saturday).')
+                row['weeklyOffDays'] = sorted(set(days))
+            if v.get('defaultShiftId'):
+                try:
+                    row['defaultShiftId'] = str(uuid.UUID(str(v['defaultShiftId'])))
+                except ValueError:
+                    raise serializers.ValidationError('A default shift is a shift id.') from None
+            if row:
+                out[bid] = row
+        return out
+
+    def to_representation(self, value):
+        return value
+
+
+class WorkforceDefaultsIn(serializers.Serializer):
+    # What a new employee starts with (weekly days off: 0 = Sunday ... 6 = Saturday); each person can still differ.
+    weeklyOffDays = serializers.ListField(child=_int(min_value=0, max_value=6), max_length=7, default=lambda: [6])
+    defaultShiftId = JsonString(required=False, allow_null=True, default=None,
+                                pattern=r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+    branches = _BranchDefaultsField(default=dict)
+
+    def validate_weeklyOffDays(self, value):
+        return sorted(set(value))
+
+
 SETTING_SCHEMAS: dict[str, type[serializers.Serializer]] = {
     'attendance.policy': AttendancePolicyIn,
     'leave.policy': LeavePolicyIn,
@@ -131,6 +220,8 @@ SETTING_SCHEMAS: dict[str, type[serializers.Serializer]] = {
     'company.profile': CompanyProfileIn,
     'security.policy': SecurityPolicyIn,
     'workforce.working_time': WorkingTimePolicyIn,
+    'language.policy': LanguagePolicyIn,
+    'workforce.defaults': WorkforceDefaultsIn,
 }
 
 SETTING_KEYS: tuple[str, ...] = tuple(SETTING_SCHEMAS)
@@ -143,6 +234,8 @@ SETTING_DESCRIPTIONS = {
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',
     'security.policy': 'Roles that must use two-step sign-in (an authenticator app code after the password).',
+    'workforce.defaults': 'The weekly days off and the shift a new employee starts with, for the whole company and per branch. Each person can still be changed on their own record.',
+    'language.policy': 'Language (English or Nepali) and numerals people see by default, whether each person may pick their own, and the company\'s own words for any label on screen.',
     'workforce.working_time': 'Roster working-time warnings: minimum rest between shifts, most days in a row, and the evening and morning times for the Sec 33 night-transport check. Warnings only.',
 }
 

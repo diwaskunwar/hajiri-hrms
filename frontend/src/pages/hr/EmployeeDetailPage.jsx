@@ -21,6 +21,7 @@ import { EmployeeRelationsSection } from '../../components/relations/EmployeeRel
 import { CareerTimeline } from '../../components/people/CareerTimeline';
 import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePanel';
 import { FieldHistory } from '../../components/people/FieldHistory';
+import { AttendanceRuleSection, ContractSection } from '../../components/people/PersonalSettings';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const EMPLOYMENT = { regular: 'Regular', work_based: 'Work-based', time_based: 'Time-based', casual: 'Casual', part_time: 'Part-time' };
@@ -111,6 +112,7 @@ export default function EmployeeDetailPage() {
         <Tabs.List>
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="profile">Profile</Tabs.Tab>
+          <Tabs.Tab value="contract">Contract & rules</Tabs.Tab>
           <Tabs.Tab value="career">Career</Tabs.Tab>
           <Tabs.Tab value="leave">Leave</Tabs.Tab>
           <Tabs.Tab value="history">Employment history</Tabs.Tab>
@@ -186,6 +188,12 @@ export default function EmployeeDetailPage() {
 
         <Tabs.Panel value="profile" pt="lg">
           <EmployeeProfilePanel employeeId={id} />
+        </Tabs.Panel>
+        <Tabs.Panel value="contract" pt="lg">
+          <Stack gap="lg">
+            <ContractSection employeeId={id} canEdit={hasRole('hr')} />
+            <AttendanceRuleSection employeeId={id} canEdit={hasRole('hr', 'attendance_admin')} />
+          </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="career" pt="lg">
           <CareerTimeline

@@ -181,6 +181,8 @@ class HiringJob(models.Model):
     created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='hiring_jobs_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
+    # The job description version the posting was made from (0046_jobs).
+    jd = models.ForeignKey('JobDescription', models.DO_NOTHING, related_name='hiring_jobs', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -292,3 +294,63 @@ class HiringScorecard(models.Model):
 
     def __str__(self):
         return f'HiringScorecard {self.id}'
+
+
+class PreboardingInvite(models.Model):
+    """
+    A candidate's link to the pre-boarding portal (0047_talent): they read and accept (or decline) their approved offer
+    with a typed signature, then send their personal, bank and ID details and documents before day one. Only the
+    SHA-256 of the link's token is stored. The details are encrypted (field cipher, AAD preboarding:<id>).
+    """
+    class Status(models.TextChoices):
+        SENT = 'sent', 'Sent'
+        ACCEPTED = 'accepted', 'Offer accepted'
+        DECLINED = 'declined', 'Offer declined'
+        SUBMITTED = 'submitted', 'Details sent'
+        REVOKED = 'revoked', 'Revoked'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='preboarding_invites')
+    application = models.ForeignKey(HiringApplication, models.DO_NOTHING, related_name='preboarding_invites')
+    offer = models.ForeignKey(HiringOffer, models.DO_NOTHING, related_name='preboarding_invites')
+    token_hash = models.TextField(unique=True)
+    expires_at = models.DateTimeField()
+    status = models.TextField(choices=Status, db_default='sent')
+    opened_at = models.DateTimeField(blank=True, null=True)
+    accepted_name = models.TextField(blank=True, null=True)
+    responded_at = models.DateTimeField(blank=True, null=True)
+    responded_ip = models.TextField(blank=True, null=True)
+    letter_sha256 = models.TextField(blank=True, null=True)
+    decline_reason = models.TextField(blank=True, null=True)
+    details_enc = models.BinaryField(blank=True, null=True)
+    submitted_at = models.DateTimeField(blank=True, null=True)
+    applied_to_employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'preboarding_invite'
+
+    def __str__(self):
+        return f'PreboardingInvite {self.id}'
+
+
+class PreboardingFile(models.Model):
+    """A document the candidate uploaded through the portal (citizenship, PAN, certificates, photo)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    invite = models.ForeignKey(PreboardingInvite, models.DO_NOTHING, related_name='files')
+    kind = models.TextField()
+    file = models.ForeignKey('hajiri.StoredFile', models.DO_NOTHING, related_name='+')
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'invite__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'preboarding_file'
+
+    def __str__(self):
+        return f'PreboardingFile {self.id}'

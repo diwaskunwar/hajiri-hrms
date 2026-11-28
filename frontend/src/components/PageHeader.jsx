@@ -3,8 +3,11 @@ import { IconChevronLeft } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
 import { useEmbedded } from './embedded';
 
-/** Page title, one line of context, and the page's actions on the right. */
-export function PageHeader({ title, subtitle, actions, back }) {
+/**
+ * The page's header band: title, one line of context and the page's actions on a theme gradient, with the hub's tabs
+ * (children) as pills along the bottom.
+ */
+export function PageHeader({ title, subtitle, actions, back, children }) {
   const embedded = useEmbedded();
   if (embedded) {
     // Inside a hub tab: the hub already shows the title; keep the tab's description and actions on one row.
@@ -27,27 +30,28 @@ export function PageHeader({ title, subtitle, actions, back }) {
     );
   }
   return (
-    <Stack gap={10} mb={24}>
+    <header className="hj-hero">
       {back ? (
         <Anchor
           component={Link}
           to={back.to}
           size="sm"
-          c="dimmed"
           underline="never"
+          className="hj-hero-back"
+          mb={8}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 2, width: 'fit-content' }}
         >
           <IconChevronLeft size={15} stroke={1.8} />
           {back.label}
         </Anchor>
       ) : null}
-      <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
+      <Group justify="space-between" align="center" wrap="wrap" gap="md">
         <Stack gap={4} style={{ minWidth: 0 }}>
-          <Title order={1} fz={{ base: 22, sm: 26 }} fw={600} style={{ letterSpacing: '-0.02em' }}>
+          <Title order={1} className="hj-hero-title" fz={{ base: 22, sm: 28 }}>
             {title}
           </Title>
           {subtitle ? (
-            <Text c="dimmed" size="sm" maw={680}>
+            <Text className="hj-hero-sub" size="sm" fw={500} maw={720}>
               {subtitle}
             </Text>
           ) : null}
@@ -58,7 +62,8 @@ export function PageHeader({ title, subtitle, actions, back }) {
           </Group>
         ) : null}
       </Group>
-    </Stack>
+      {children ? <div className="hj-hero-tabs">{children}</div> : null}
+    </header>
   );
 }
 

@@ -22,6 +22,7 @@ urlpatterns = [
     path(P + 'periods', a.periods, name='api_periods'),
     path(P + 'runs', a.runs, name='api_runs'),
     path(P + 'runs/bonus', a.bonus_run, name='api_bonus_run'),
+    path(P + 'runs/festival', a.festival_run, name='api_festival_run'),
     path(P + 'runs/<str:id>', a.run, name='api_run'),
     path(P + 'runs/<str:id>/preflight', a.run_preflight, name='api_run_preflight'),
     path(P + 'runs/<str:id>/lock-attendance', a.run_lock_attendance, name='api_run_lock_attendance'),

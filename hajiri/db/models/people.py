@@ -94,6 +94,10 @@ class Designation(models.Model):
     description = models.TextField(blank=True, null=True)
     active = models.BooleanField(db_default=True)
     created_at = models.DateTimeField(db_default=Now())
+    # Job architecture (0046_jobs): the grade (with its pay band) and job family. `grade` above keeps the grade's code
+    # so promotions and reports that read it work unchanged.
+    grade_ref = models.ForeignKey('JobGrade', models.DO_NOTHING, related_name='designations', db_column='grade_id', blank=True, null=True)
+    family = models.ForeignKey('JobFamily', models.DO_NOTHING, related_name='designations', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

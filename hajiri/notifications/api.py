@@ -19,8 +19,12 @@ class NotificationViewSet(viewsets.ViewSet):
     @extend_schema(parameters=[OpenApiParameter('limit', int), OpenApiParameter('before', str),
                                OpenApiParameter('unreadOnly', bool)], responses=OpenApiTypes.OBJECT, summary='My notifications (active company)')
     def list(self, request):
-        return Response(service.inbox_from_query(request.user.id, request.query_params.dict(),
-                                                 company_id=request.user.company_id))
+        out = service.inbox_from_query(request.user.id, request.query_params.dict(), company_id=request.user.company_id)
+        # Each notification says where clicking it goes (hajiri.notifications.links), for this person's roles.
+        from .links import link_for
+        for n in out['notifications']:
+            n['link'] = link_for(n.get('template'), n.get('payload'), request.user.roles)
+        return Response(out)
 
     @extend_schema(request=None, responses=OpenApiTypes.OBJECT, summary='Mark every notification read')
     @action(detail=False, methods=['post'], url_path='read-all')

@@ -1,0 +1,105 @@
+# Hajiri (Hulas Group) with Docker Compose.
+#
+#   docker compose up --build -d                       # web app on http://localhost:${WEB_PORT:-8080}
+#   docker compose --profile devices up -d             # also the biometric device gateway
+#   docker compose --profile localdb up -d             # also a local PostgreSQL 18 (see DATABASE_URL below)
+#
+# Settings come from .env (DATABASE_URL, DJANGO_SECRET_KEY, PASSWORD_PEPPER, DATA_ENCRYPTION_KEY, ...).
+# With Neon, use the DIRECT endpoint (host without "-pooler"): the worker relies on session advisory locks, which
+# a transaction-mode pooler breaks. To use the bundled database instead, set
+#   DATABASE_URL=postgres://hajiri:<POSTGRES_PASSWORD>@db:5432/hajiri
+# and start with --profile localdb.
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: Dockerfile.backend
+  image: hajiri-backend:local
+  env_file: .env
+  environment:
+    DJANGO_DEBUG: "false"
+    RUN_WORKER: "false"                       # the worker service below does background work
+    TRUSTED_PROXIES: 172.30.57.10             # only the frontend's nginx may set X-Forwarded-*
+    FRONTEND_BUILD_DIR: /nonexistent          # nginx serves the web app
+  restart: unless-stopped
+  networks: [hajiri]
+
+services:
+  migrate:
+    <<: *backend
+    command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py seed_bs_calendar"]
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  backend:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *backend
+    command: ["python", "manage.py", "run_worker"]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  gateway:
+    <<: *backend
+    profiles: [devices]
+    command: ["python", "manage.py", "run_gateway", "--host", "0.0.0.0", "--port", "8080"]
+    healthcheck:
+      disable: true
+    ports:
+      - "${GATEWAY_PORT:-8081}:8080"
+    volumes:
+      - gateway_raw:/app/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    image: hajiri-frontend:local
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"      # local only; put a TLS proxy in front for other machines
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      hajiri:
+        ipv4_address: 172.30.57.10
+
+  db:
+    image: postgres:18-alpine
+    profiles: [localdb]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hajiri}
+      POSTGRES_USER: ${POSTGRES_USER:-hajiri}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5433:5432"                 # for running manage.py / pytest from the host
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [hajiri]
+
+networks:
+  hajiri:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
+
+volumes:
+  postgres_data:
+  gateway_raw:

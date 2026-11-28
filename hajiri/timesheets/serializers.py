@@ -127,6 +127,7 @@ class EntryIn(serializers.Serializer):
     activityId = _uuid_nullish()
     note = _note()
     billable = serializers.BooleanField(required=False)
+    taskId = _uuid_nullish()
 
 
 class EntriesQueryIn(serializers.Serializer):
