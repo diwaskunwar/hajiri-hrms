@@ -37,15 +37,16 @@ const STEPS = ['Document', 'People', 'Place fields', 'Review and send'];
  * the server makes the PDF with fields on the letter's places to sign, as a draft HR then checks and sends.
  * `draft` reopens a saved draft (its PDF stays); `startStep` opens it at a step (2: the fields, for sending again).
  * `prefill` {templateId, subject, body, name, employeeId, employeeName} starts from a letter already chosen and
- * edited (from "Issue a letter"), at the signers step.
+ * edited (from "Issue a letter"), at the signers step. `prefill` {upload: true, employeeId} starts at uploading a PDF,
+ * with that employee already added.
  */
 export function SendWizard({ draft: initialDraft, startStep = 0, prefill, onClose, onSaved }) {
-  const [step, setStep] = useState(prefill ? 1 : startStep);
+  const [step, setStep] = useState(prefill && !prefill.upload ? 1 : startStep);
   // The draft being edited: the one reopened, or the one a letter template was made into.
   const [draft, setDraft] = useState(initialDraft ?? null);
-  const [source, setSource] = useState(prefill ? 'letter' : 'upload'); // 'upload' | 'letter'
+  const [source, setSource] = useState(prefill && !prefill.upload ? 'letter' : 'upload'); // 'upload' | 'letter'
   const [letter, setLetter] = useState(
-    prefill ? { templateId: prefill.templateId, subject: prefill.subject, body: prefill.body, name: prefill.name ?? '' } : { templateId: null, subject: '', body: '', name: '' },
+    prefill && !prefill.upload ? { templateId: prefill.templateId, subject: prefill.subject, body: prefill.body, name: prefill.name ?? '' } : { templateId: null, subject: '', body: '', name: '' },
   );
   const [letterFor, setLetterFor] = useState(prefill?.employeeId ? { id: prefill.employeeId, name: prefill.employeeName } : null); // {id, name}
   const [built, setBuilt] = useState(null); // what the current draft was made from
@@ -566,14 +567,13 @@ const ROLE = [
  * order (1 → 2 → 3) or let everyone act at once.
  */
 function PeopleList({ people, setPeople, sequential, setSequential, empOptions, employees }) {
-  const [adding, setAdding] = useState([]);
+  // Clicking a name adds that person at once; the list stays open to pick the next one.
   const add = (ids) => {
     const have = new Set(people.map((p) => p.employeeId));
     const fresh = ids
       .filter((id) => !have.has(id))
       .map((id) => ({ employeeId: id, name: employees.find((e) => e.id === id)?.name_en ?? 'Employee', role: 'sign', placements: [] }));
-    setPeople((xs) => [...xs, ...fresh]);
-    setAdding([]);
+    if (fresh.length) setPeople((xs) => [...xs, ...fresh]);
   };
   const move = (i, d) =>
     setPeople((xs) => {
@@ -585,23 +585,17 @@ function PeopleList({ people, setPeople, sequential, setSequential, empOptions, 
   let n = 0;
   return (
     <Stack gap="sm">
-      <Group gap="xs" align="flex-end" wrap="nowrap">
-        <MultiSelect
-          style={{ flex: 1 }}
-          label="Add people"
-          searchable
-          clearable
-          data={empOptions.filter((o) => !people.some((p) => p.employeeId === o.value))}
-          value={adding}
-          onChange={setAdding}
-          placeholder="Search by name or code; pick several"
-          maxDropdownHeight={260}
-          hidePickedOptions
-        />
-        <Button onClick={() => add(adding)} disabled={!adding.length}>
-          Add
-        </Button>
-      </Group>
+      <MultiSelect
+        label="Add people"
+        description="Click each name to add them. Add as many as you need."
+        searchable
+        data={empOptions.filter((o) => !people.some((p) => p.employeeId === o.value))}
+        value={[]}
+        onChange={add}
+        placeholder="Search by name or code"
+        maxDropdownHeight={260}
+        nothingFoundMessage="No one found"
+      />
       {people.length ? (
         <Stack gap={6}>
           {people.map((p, i) => {

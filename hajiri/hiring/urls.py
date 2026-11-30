@@ -41,4 +41,5 @@ urlpatterns = [
     path(f'{H}/lookups', api.LookupsView.as_view(), name='api_lookups'),
     path(f'{H}/reports', api.ReportsView.as_view(), name='api_reports'),
     path(f'{H}/policy', api.PolicyView.as_view(), name='api_policy'),
+    path(f'{H}/webhook', api.WebhookView.as_view(), name='api_webhook'),
 ]

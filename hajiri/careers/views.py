@@ -82,3 +82,29 @@ class CompanyApplyApi(ApplyApi):
                    request=ApplyIn, responses={201: OpenApiTypes.OBJECT})
     def post(self, request, job_id, code=None):
         return super().post(request, job_id, code)
+
+
+# ---------------------------------------------------------------- webhook (company website → Hajiri)
+
+class WebhookApi(PublicView):
+    """Applications a company website sends in from its own server, with the company's webhook key (careers/webhook)."""
+    parser_classes = [json_parser(APPLY_MAX_BYTES)]
+
+    @extend_schema(summary="Receive an application from the company's own website (Authorization: Bearer hjw_...)",
+                   tags=['careers'], operation_id='careers_webhook', request=OpenApiTypes.OBJECT,
+                   responses={201: OpenApiTypes.OBJECT})
+    def post(self, request):
+        from .webhook import origin_of, receive
+        origin = origin_of(request.headers.get('Origin'), request.headers.get('Referer'))
+        out = receive(request.headers.get('Authorization'), request.data, origin)
+        return _no_store(Response(out, status=200 if out['duplicate'] else 201))
+
+
+class WebhookJobsApi(PublicView):
+    """The open jobs for the company website to show (the key's company and its group), with the webhook key."""
+    @extend_schema(summary="Open jobs for the company's own website (Authorization: Bearer hjw_...)", tags=['careers'],
+                   operation_id='careers_webhook_jobs', responses={200: OpenApiTypes.OBJECT})
+    def get(self, request):
+        from .webhook import jobs_feed, origin_of
+        origin = origin_of(request.headers.get('Origin'), request.headers.get('Referer'))
+        return _no_store(Response(jobs_feed(request.headers.get('Authorization'), origin)))

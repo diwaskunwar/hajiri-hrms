@@ -136,7 +136,9 @@ def open_jobs(company_id: str | None):
     """A company's jobs that take applications today (open, deadline not passed in Nepal). Without a company, those
     of every company: only for the TS address /careers/<job id>, where the job itself names its company."""
     qs = HiringJob.objects.for_company(company_id) if company_id else HiringJob.objects.all()
-    return qs.filter(status=HiringJob.Status.OPEN).filter(Q(deadline__isnull=True) | Q(deadline__gte=npt_today()))
+    # Jobs the company website posts (sent in through the webhook) are listed by the website, not here.
+    return (qs.filter(status=HiringJob.Status.OPEN, external_ref__isnull=True)
+            .filter(Q(deadline__isnull=True) | Q(deadline__gte=npt_today())))
 
 
 class OpenJobFilter(django_filters.FilterSet):

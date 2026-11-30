@@ -1,6 +1,9 @@
 import {
   ActionIcon,
+  Alert,
   Button,
+  Code,
+  Divider,
   Group,
   Menu,
   Modal,
@@ -13,6 +16,7 @@ import {
   Switch,
   Table,
   Text,
+  Textarea,
 } from '@mantine/core';
 import { IconCopy, IconDots, IconExternalLink, IconPlus, IconSettings } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
@@ -40,6 +44,133 @@ async function copy(text, what) {
   } catch {
     toast.info(text, 'Copy this link');
   }
+}
+
+/**
+ * The company website sends the applications it receives to Hajiri (careers webhook): the address to post to and the
+ * key, which is shown once when made.
+ */
+function WebsiteWebhook({ opened }) {
+  const q = useQuery(() => hiring.webhook(), [opened], { enabled: opened });
+  const [fresh, setFresh] = useState(null); // the key, just made (shown once)
+  const [busy, setBusy] = useState(false);
+  const w = fresh ?? q.data?.webhook;
+  const url = `${window.location.origin}/api/v1/public/careers/webhook`;
+  const addresses = [
+    { label: 'Show jobs (GET)', value: `${url}/jobs` },
+    { label: 'Send applications (POST)', value: url },
+  ];
+  const [sites, setSites] = useState('');
+  useEffect(() => {
+    if (!opened) setFresh(null);
+  }, [opened]);
+  useEffect(() => {
+    if (q.data?.webhook?.origins) setSites(q.data.webhook.origins.join('\n'));
+  }, [q.data]);
+  const saveSites = async () => {
+    setBusy(true);
+    try {
+      const list = sites.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+      const r = await hiring.setWebhookOrigins(list);
+      setSites(r.webhook.origins.join('\n'));
+      toast.ok('Websites saved.');
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const make = async () => {
+    if (w?.on && !window.confirm('Make a new key? The website stops sending until it uses the new one.')) return;
+    setBusy(true);
+    try {
+      setFresh((await hiring.newWebhookKey()).webhook);
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!window.confirm('Turn off? The website can no longer send applications.')) return;
+    setBusy(true);
+    try {
+      await hiring.removeWebhookKey();
+      setFresh(null);
+      q.reload?.();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Stack gap="xs">
+      <div>
+        <Text fw={600} size="sm">
+          Applications from your website
+        </Text>
+        <Text size="xs" c="dimmed">
+          Your company website can show the jobs you publish here (for every company of the group) and send each
+          application back. Applications appear under Hiring with the rest.
+        </Text>
+      </div>
+      {addresses.map((a) => (
+        <div key={a.label}>
+          <Text size="xs" fw={500}>
+            {a.label}
+          </Text>
+          <Group gap="xs" wrap="nowrap">
+            <Code style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.value}</Code>
+            <ActionIcon variant="subtle" aria-label={`Copy: ${a.label}`} onClick={() => copy(a.value, 'Address')}>
+              <IconCopy size={16} />
+            </ActionIcon>
+          </Group>
+        </div>
+      ))}
+      {fresh?.key ? (
+        <Alert color="yellow" variant="light" title="Copy this key now: it is shown only once">
+          <Group gap="xs" wrap="nowrap">
+            <Code style={{ flex: 1, wordBreak: 'break-all' }}>{fresh.key}</Code>
+            <ActionIcon variant="subtle" aria-label="Copy the key" onClick={() => copy(fresh.key, 'Key')}>
+              <IconCopy size={16} />
+            </ActionIcon>
+          </Group>
+          <Text size="xs" mt={6}>
+            Give it to your website developer. Keep it on the website's server (not in the page), sent as
+            "Authorization: Bearer" on both addresses.
+          </Text>
+        </Alert>
+      ) : null}
+      <Textarea
+        label="Websites allowed to send"
+        description="One per line. * stands for any part of a name (Vercel preview addresses change with each deploy)."
+        autosize
+        minRows={2}
+        maxRows={6}
+        value={sites}
+        onChange={(e) => setSites(e.currentTarget.value)}
+        onBlur={() => sites.trim() !== (q.data?.webhook?.origins ?? []).join('\n') && saveSites()}
+      />
+      <Group justify="space-between">
+        <Text size="xs" c="dimmed">
+          {w?.on
+            ? `On (key ending ${w.hint}). ${w.received ?? 0} received${w.lastUsedAt ? `, last ${fmtDateShort(w.lastUsedAt.slice(0, 10))}` : ''}.`
+            : 'Off: no key yet.'}
+        </Text>
+        <Group gap="xs">
+          {w?.on ? (
+            <Button size="xs" variant="subtle" color="red" onClick={remove} disabled={busy}>
+              Turn off
+            </Button>
+          ) : null}
+          <Button size="xs" variant="light" onClick={make} loading={busy}>
+            {w?.on ? 'New key' : 'Make a key'}
+          </Button>
+        </Group>
+      </Group>
+    </Stack>
+  );
 }
 
 function PolicyModal({ opened, onClose }) {
@@ -78,6 +209,9 @@ function PolicyModal({ opened, onClose }) {
           value={p.retentionDays}
           onChange={(v) => setP({ ...p, retentionDays: Number(v) || 180 })}
         />
+        <Divider />
+        <WebsiteWebhook opened={opened} />
+        <Divider />
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>
             Cancel

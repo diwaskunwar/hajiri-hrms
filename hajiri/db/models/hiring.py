@@ -183,6 +183,8 @@ class HiringJob(models.Model):
     updated_at = models.DateTimeField(db_default=Now())
     # The job description version the posting was made from (0046_jobs).
     jd = models.ForeignKey('JobDescription', models.DO_NOTHING, related_name='hiring_jobs', blank=True, null=True)
+    # The company website's own id for a job it posts (0054): the careers webhook finds or makes the job by it.
+    external_ref = models.TextField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

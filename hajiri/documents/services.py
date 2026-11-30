@@ -745,10 +745,17 @@ def issue_letter(user: AuthUser, body: dict) -> dict:
     ensure_defaults(company_id)
     request_id = b.get('requestId')
     with transaction.atomic():
-        tpl = (_templates(company_id).filter(pk=b['templateId'])
-               .values('id', 'code', 'subject', 'body', 'active', 'visible_to_employee').first())
-        if not tpl or not tpl['active']:
-            raise NotFoundError('template not found')
+        if b.get('templateId'):
+            tpl = (_templates(company_id).filter(pk=b['templateId'])
+                   .values('id', 'code', 'subject', 'body', 'active', 'visible_to_employee').first())
+            if not tpl or not tpl['active']:
+                raise NotFoundError('template not found')
+        elif request_id:
+            raise BadRequestError('templateId is required for a letter request')
+        else:                                   # a blank or uploaded Word letter: no template
+            if not (b.get('subject') or '').strip() or not (b.get('body') or '').strip():
+                raise BadRequestError('Give the letter a subject and some text.')
+            tpl = {'id': None, 'code': 'custom', 'subject': '', 'body': '', 'active': True, 'visible_to_employee': True}
         if b.get('subject') is not None or b.get('body') is not None:      # edited for this letter only
             tpl = {**tpl, 'subject': b.get('subject') if b.get('subject') is not None else tpl['subject'],
                    'body': b.get('body') if b.get('body') is not None else tpl['body']}
