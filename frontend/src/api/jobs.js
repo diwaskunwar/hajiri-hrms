@@ -27,6 +27,23 @@ export const jobs = {
   updateCycle: (id, b) => put(`/jobs/merit-cycles/${id}`, b),
   cycleAction: (id, action, b) => post(`/jobs/merit-cycles/${id}/${action}`, b),
   setProposal: (id, pid, b) => put(`/jobs/merit-cycles/${id}/proposals/${pid}`, b),
+
+  positions: () => get('/jobs/positions'),
+  createPosition: (b) => post('/jobs/positions', b),
+  updatePosition: (id, b) => put(`/jobs/positions/${id}`, b),
+  deletePosition: (id) => del(`/jobs/positions/${id}`),
+  setHolder: (id, b) => put(`/jobs/positions/${id}/holder`, b),
+  positionsFromStaff: () => post('/jobs/positions/from-staff'),
+  positionRule: (requireForHiring) => put('/jobs/positions/rule', { requireForHiring }),
+  vacantPositions: () => get('/jobs/positions/vacant'),
+  headcountPlan: (fiscalYear) => get('/jobs/headcount-plan', fiscalYear ? { fiscalYear } : undefined),
+  savePlan: (b) => put('/jobs/headcount-plan', b),
+};
+
+export const POSITION_STATUS = {
+  active: { label: 'Active', color: 'green' },
+  frozen: { label: 'Frozen', color: 'blue' },
+  closed: { label: 'Closed', color: 'gray' },
 };
 
 export const money = (v) =>

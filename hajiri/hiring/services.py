@@ -648,7 +648,8 @@ def _requisitions(user: AuthUser):
 
 def _requisition_rows(qs) -> list[dict]:
     return _values(qs, **_columns(Req), department='org_unit__name_en', branch='branch__name_en', raised_by_name='raised_by__name',
-                   replacing_name='replacing_employee__name_en',
+                   replacing_name='replacing_employee__name_en', position_code='position__code',
+                   position_title='position__title',
                    jobs=count_of(Job.objects.filter(requisition=OuterRef('pk'))))
 
 
@@ -684,13 +685,21 @@ def create_requisition(user: AuthUser, body: dict) -> str:
         raise BadRequestError('choose the employee being replaced')
     _check_refs(company_id, [('org_unit', b.get('orgUnitId'), 'department'), ('branch', b.get('branchId'), 'branch'),
                              ('employee', b.get('replacingEmployeeId'), 'employee')])
+    from hajiri.jobs.positions import check_for_requisition
     with transaction.atomic():
+        # A named position must be vacant and not already being hired for; its department and branch fill any gaps.
+        pos = check_for_requisition(company_id, b.get('positionId'))
+        if pos:
+            b['orgUnitId'] = b.get('orgUnitId') or pos['orgUnitId']
+            b['branchId'] = b.get('branchId') or pos['branchId']
+            b['designation'] = b.get('designation') or pos['designation']
+            b['headcount'] = 1
         r = Req.objects.create(
             company_id=company_id, raised_by_id=user.id, raised_by_employee_id=user.employee_id, title=b['title'],
             designation=b.get('designation'), org_unit_id=b.get('orgUnitId'), branch_id=b.get('branchId'),
             headcount=b['headcount'], salary_min=b.get('salaryMin'), salary_max=b.get('salaryMax'), kind=b['kind'],
             replacing_employee_id=b.get('replacingEmployeeId') if b['kind'] == Req.Kind.REPLACEMENT else None,
-            justification=b['justification'])
+            justification=b['justification'], position_id=pos['id'] if pos else None)
         req_id = str(r.id)
         start_workflow(company_id=company_id, object_type='job_requisition', object_id=req_id, employee_id=user.employee_id,
                        title='Hiring request', body=f"{user.name} asks to hire {b['headcount']} × {b['title']}.")

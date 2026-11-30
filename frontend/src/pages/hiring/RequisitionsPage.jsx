@@ -1,6 +1,8 @@
 import { Button, Drawer, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { jobs } from '../../api/jobs';
 import { useAuth } from '../../auth/AuthProvider';
 import { hiring } from '../../api/hiring';
 import { DataTable } from '../../components/DataTable';
@@ -23,12 +25,41 @@ const BLANK = {
   kind: 'new',
   replacingEmployeeId: null,
   justification: '',
+  positionId: null,
 };
 
-function RequestForm({ opened, onClose, onSaved }) {
+function RequestForm({ opened, onClose, onSaved, positionId }) {
   const lookups = useLookups();
   const [f, setF] = useState(BLANK);
   const [busy, setBusy] = useState(false);
+  // Vacant positions to hire for (Jobs & pay > Positions); the company may require one.
+  const vacant = useQuery(
+    () => (opened ? jobs.vacantPositions().catch(() => ({ positions: [], required: false })) : Promise.resolve(null)),
+    [opened],
+  );
+  const seats = vacant.data?.positions ?? [];
+  const required = Boolean(vacant.data?.required);
+  const pick = (id) => {
+    const p = seats.find((x) => x.id === id);
+    setF((x) =>
+      p
+        ? {
+            ...x,
+            positionId: id,
+            title: x.title || p.title,
+            designation: p.designation ?? x.designation,
+            orgUnitId: p.orgUnitId ?? x.orgUnitId,
+            branchId: p.branchId ?? x.branchId,
+            headcount: 1,
+            salaryMax: x.salaryMax === '' && p.budgetMonthly ? Number(p.budgetMonthly) : x.salaryMax,
+          }
+        : { ...x, positionId: null },
+    );
+  };
+  useEffect(() => {
+    if (opened && positionId && seats.some((x) => x.id === positionId) && f.positionId !== positionId) pick(positionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, positionId, seats.length]);
   const save = async () => {
     setBusy(true);
     try {
@@ -43,6 +74,7 @@ function RequestForm({ opened, onClose, onSaved }) {
         kind: f.kind,
         replacingEmployeeId: f.kind === 'replacement' ? f.replacingEmployeeId : null,
         justification: f.justification,
+        positionId: f.positionId,
       });
       toast.ok('Request sent to HR for approval.');
       setF(BLANK);
@@ -65,6 +97,23 @@ function RequestForm({ opened, onClose, onSaved }) {
             { value: 'replacement', label: 'Replacement' },
           ]}
         />
+        {seats.length || required ? (
+          <Select
+            label="Position"
+            description={
+              required
+                ? 'Your company hires only into vacant positions: choose the one this fills.'
+                : 'Optional: the vacant position this fills (Jobs & pay > Positions).'
+            }
+            required={required}
+            clearable={!required}
+            searchable
+            value={f.positionId}
+            onChange={pick}
+            data={seats.map((p) => ({ value: p.id, label: `${p.code} ${p.title}${p.department ? ` · ${p.department}` : ''}` }))}
+            nothingFoundMessage="No vacant position matches"
+          />
+        ) : null}
         {f.kind === 'replacement' ? (
           <EmployeePicker
             label="Replacing"
@@ -106,6 +155,7 @@ function RequestForm({ opened, onClose, onSaved }) {
           />
           <NumberInput
             label="How many people"
+            disabled={Boolean(f.positionId)}
             min={1}
             max={500}
             value={f.headcount}
@@ -145,7 +195,10 @@ function RequestForm({ opened, onClose, onSaved }) {
             onClick={save}
             loading={busy}
             disabled={
-              f.title.trim().length < 2 || f.justification.trim().length < 10 || (f.kind === 'replacement' && !f.replacingEmployeeId)
+              f.title.trim().length < 2 ||
+              f.justification.trim().length < 10 ||
+              (f.kind === 'replacement' && !f.replacingEmployeeId) ||
+              (required && !f.positionId)
             }
           >
             Send request
@@ -161,7 +214,9 @@ export default function RequisitionsPage() {
   const { hasRole, user } = useAuth();
   const hr = hasRole('hr');
   const q = useQuery(() => hiring.requisitions(), []);
-  const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const fromPosition = params.get('position');
+  const [creating, setCreating] = useState(Boolean(fromPosition));
   const [toJob, setToJob] = useState(null);
   const cancel = async (r) => {
     try {
@@ -207,7 +262,12 @@ export default function RequisitionsPage() {
                   {r.headcount} × {r.title}
                 </Text>
                 <Text size="xs" c="dimmed">
-                  {[r.department, r.branch, r.kind === 'replacement' ? `Replacing ${r.replacing_name ?? ''}` : 'New position']
+                  {[
+                    r.position_code ? `Position ${r.position_code}` : null,
+                    r.department,
+                    r.branch,
+                    r.kind === 'replacement' ? `Replacing ${r.replacing_name ?? ''}` : 'New position',
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
@@ -267,7 +327,22 @@ export default function RequisitionsPage() {
           },
         ]}
       />
-      <RequestForm opened={creating} onClose={() => setCreating(false)} onSaved={() => void q.reload()} />
+      <RequestForm
+        opened={creating}
+        positionId={fromPosition}
+        onClose={() => {
+          setCreating(false);
+          if (fromPosition)
+            setParams(
+              (p) => {
+                p.delete('position');
+                return p;
+              },
+              { replace: true },
+            );
+        }}
+        onSaved={() => void q.reload()}
+      />
       <JobForm
         opened={!!toJob}
         requisition={toJob}

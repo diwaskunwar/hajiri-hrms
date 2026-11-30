@@ -69,3 +69,6 @@ def wire_modules() -> None:
     from hajiri.hiring.preboarding import on_hired
     on_candidate_hired(on_hired)
     on_candidate_hired(_joined)
+    # The vacant position the hiring request was for (hajiri/jobs/positions.py).
+    from hajiri.jobs.positions import on_hired as take_position
+    on_candidate_hired(take_position)

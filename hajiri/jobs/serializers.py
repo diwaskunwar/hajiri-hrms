@@ -83,3 +83,37 @@ class ReasonIn(StrictSerializer):
 
 class ArrearsIn(StrictSerializer):
     periodId = serializers.UUIDField()
+
+
+# ---------------------------------------------------------------- positions (0056)
+
+class PositionIn(StrictSerializer):
+    code = nullish_text(40)                      # empty: the next P-0001 style code
+    title = text(120)
+    designationId = serializers.UUIDField(required=False, allow_null=True)
+    orgUnitId = serializers.UUIDField(required=False, allow_null=True)
+    branchId = serializers.UUIDField(required=False, allow_null=True)
+    costCentreId = serializers.UUIDField(required=False, allow_null=True)
+    reportsToId = serializers.UUIDField(required=False, allow_null=True)
+    fte = serializers.DecimalField(max_digits=3, decimal_places=2, min_value=0.01, max_value=1, required=False, allow_null=True)
+    budgetMonthly = MoneyField(required=False, allow_null=True)
+    status = serializers.ChoiceField(('active', 'frozen', 'closed'), required=False)
+    note = nullish_text(1000)
+
+
+class HolderIn(StrictSerializer):
+    employeeId = serializers.UUIDField(required=False, allow_null=True)   # empty: nobody holds it any more
+    since = IsoDateField(required=False, allow_null=True)
+    move = serializers.BooleanField(required=False, default=False)
+
+
+class PlanIn(StrictSerializer):
+    orgUnitId = serializers.UUIDField()
+    fiscalYear = serializers.IntegerField(min_value=2000, max_value=2200)
+    plannedHeadcount = serializers.IntegerField(min_value=0, max_value=100000)
+    plannedMonthlyCost = MoneyField(required=False, allow_null=True)
+    note = nullish_text(500)
+
+
+class RuleIn(StrictSerializer):
+    requireForHiring = serializers.BooleanField()

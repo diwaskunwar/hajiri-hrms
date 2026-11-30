@@ -115,6 +115,9 @@ FULL: frozenset[str] = frozenset({
     # Job architecture (hajiri/jobs): families, grades and drafts are edited and removed; a published job description
     # is retired by a status change; merit proposals are rebuilt while their cycle is a draft.
     'job_family', 'job_grade', 'job_description', 'merit_cycle', 'merit_proposal',
+    # Positions (0056): edited, frozen and closed by a status change; a position made by mistake is removed;
+    # headcount plans are edited.
+    'position', 'headcount_plan',
 }) | frozenset({
     # Pre-boarding (hajiri/hiring/preboarding.py): an invite moves through its statuses (revoked, never deleted while
     # the application stands); a candidate's upload is replaced by a new one of the same kind.

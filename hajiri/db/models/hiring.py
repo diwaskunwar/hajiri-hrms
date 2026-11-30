@@ -257,6 +257,8 @@ class HiringRequisition(models.Model):
     kind = models.TextField(choices=Kind, db_default='new')
     replacing_employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='hiring_requisitions_as_replacing', blank=True, null=True)
     justification = models.TextField()
+    # The vacant position this request fills (0056); optional unless HR requires a position for hiring.
+    position = models.ForeignKey('hajiri.Position', models.DO_NOTHING, related_name='requisitions', blank=True, null=True)
     status = models.TextField(choices=Status, db_default='pending')
     decided_at = models.DateTimeField(blank=True, null=True)
     decision_reason = models.TextField(blank=True, null=True)

@@ -351,10 +351,12 @@ export const NAV_SECTIONS = [
         label: 'Jobs & pay',
         icon: IconBriefcase,
         roles: AREA.payroll,
-        keywords: ['grade', 'pay band', 'salary band', 'job description', 'jd', 'increment', 'merit', 'raise', 'compa', 'job family'],
+        keywords: ['grade', 'pay band', 'salary band', 'job description', 'jd', 'increment', 'merit', 'raise', 'compa', 'job family', 'position', 'vacancy', 'vacant', 'headcount', 'manpower', 'seat', 'budget'],
         children: [
           { to: '/jobs', label: 'Pay grades' },
           { to: '/jobs/designations', label: 'Job titles' },
+          { to: '/jobs/positions', label: 'Positions' },
+          { to: '/jobs/headcount', label: 'Headcount plan' },
           { to: '/jobs/descriptions', label: 'Job descriptions' },
           { to: '/jobs/merit', label: 'Pay raises' },
           { to: '/jobs/pay-bands', label: 'Pay vs grade' },

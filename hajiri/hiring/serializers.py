@@ -258,6 +258,7 @@ class RequisitionIn(serializers.Serializer):
     salaryMax = money_or_null()
     kind = serializers.ChoiceField(tuple(HiringRequisition.Kind.values), default=HiringRequisition.Kind.NEW)
     replacingEmployeeId = uuid_or_null()
+    positionId = uuid_or_null()            # the vacant position this request fills (0056)
     justification = text(4000, min_length=10)
 
 

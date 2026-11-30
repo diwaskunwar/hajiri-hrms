@@ -76,6 +76,8 @@ const JobDescriptionsPage = lazy(() => import('./jobs/JobDescriptionsPage'));
 const MeritCyclesPage = lazy(() => import('./jobs/MeritCyclesPage'));
 const PayBandsPage = lazy(() => import('./jobs/PayBandsPage'));
 const MyJobPage = lazy(() => import('./jobs/MyJobPage'));
+const PositionsPage = lazy(() => import('./jobs/PositionsPage'));
+const HeadcountPlanPage = lazy(() => import('./jobs/HeadcountPlanPage'));
 const NineBoxPage = lazy(() => import('./performance/NineBoxPage'));
 const HiringAnalyticsPage = lazy(() => import('./hiring/HiringAnalyticsPage'));
 const ActivityLogPage = lazy(() => import('./reports/ActivityLogPage'));
@@ -409,7 +411,13 @@ export function HiringHub() {
         { path: '/hiring/pipeline', label: 'Candidates', element: <PipelinePage />, feature: 'hiring' },
         { path: '/hiring/interviews', label: 'Interviews', element: <InterviewsPage />, feature: 'hiring' },
         { path: '/hiring/requisitions', label: 'Job requests', element: <RequisitionsPage />, feature: 'hiring' },
-        { path: '/hiring/analytics', label: 'Hiring numbers', element: <HiringAnalyticsPage />, feature: 'hiring', show: hasRole(...AREA.hiring) },
+        {
+          path: '/hiring/analytics',
+          label: 'Hiring numbers',
+          element: <HiringAnalyticsPage />,
+          feature: 'hiring',
+          show: hasRole(...AREA.hiring),
+        },
       ]}
     />
   );
@@ -450,6 +458,8 @@ export function JobsHub() {
       tabs={[
         { path: '/jobs', label: 'Pay grades', element: <GradesPage /> },
         { path: '/jobs/designations', label: 'Job titles', element: <DesignationsCataloguePage /> },
+        { path: '/jobs/positions', label: 'Positions', element: <PositionsPage /> },
+        { path: '/jobs/headcount', label: 'Headcount plan', element: <HeadcountPlanPage /> },
         { path: '/jobs/descriptions', label: 'Job descriptions', element: <JobDescriptionsPage /> },
         { path: '/jobs/merit', label: 'Pay raises', element: <MeritCyclesPage /> },
         { path: '/jobs/pay-bands', label: 'Pay vs grade', element: <PayBandsPage /> },

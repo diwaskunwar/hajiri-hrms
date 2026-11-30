@@ -158,6 +158,9 @@ button.hj-nav-section:hover { color: var(--hj-side-fg); }
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  /* clip, not just hidden: focus moving to a button in the board (e.g. after a dialog closes) must never scroll the
+     board's own content out of view (it hid the title and cut the search box). */
+  overflow: clip;
   background: var(--hj-hero);
   color: var(--hj-hero-fg);
   border-radius: 22px;

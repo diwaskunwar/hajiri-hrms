@@ -17,8 +17,10 @@ from hajiri.core.validation import plain, validate
 from hajiri.esign.services import check_password
 from hajiri.integrations.auth_api import _reauthenticate
 
-from . import catalogue, jd, merit
-from .serializers import AckIn, ArrearsIn, CycleIn, FamilyIn, GradeIn, JdIn, PlaceIn, ProposalIn, ReasonIn
+from . import catalogue, jd, merit, positions
+from .serializers import (
+    AckIn, ArrearsIn, CycleIn, FamilyIn, GradeIn, HolderIn, JdIn, PlaceIn, PlanIn, PositionIn, ProposalIn, ReasonIn, RuleIn,
+)
 
 
 def hr_company(user) -> str:
@@ -215,3 +217,79 @@ class ProposalView(ApiView):
     def put(self, request, id, pid):
         c = hr_company(request.user)
         return Response(merit.set_proposal(c, id, pid, _body(ProposalIn, request), request.user.id))
+
+
+# ---------------------------------------------------------------- positions and headcount plan
+
+class PositionsView(ApiView):
+    @extend_schema(operation_id='jobs_positions', responses=dict)
+    def get(self, request):
+        return Response(positions.list_positions(hr_company(request.user)))
+
+    @extend_schema(operation_id='jobs_position_create', request=PositionIn, responses={201: dict})
+    def post(self, request):
+        c = hr_company(request.user)
+        return Response({'position': positions.save_position(c, _body(PositionIn, request), request.user.id)},
+                        status=status.HTTP_201_CREATED)
+
+
+class PositionView(ApiView):
+    @extend_schema(operation_id='jobs_position_update', request=PositionIn, responses=dict)
+    def put(self, request, id):
+        c = hr_company(request.user)
+        return Response({'position': positions.save_position(c, _body(PositionIn, request), request.user.id, id)})
+
+    @extend_schema(operation_id='jobs_position_delete', responses={204: None})
+    def delete(self, request, id):
+        positions.delete_position(hr_company(request.user), id, request.user.id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PositionHolderView(ApiView):
+    @extend_schema(operation_id='jobs_position_holder', request=HolderIn, responses=dict)
+    def put(self, request, id):
+        c = hr_company(request.user)
+        b = _body(HolderIn, request)
+        return Response({'position': positions.set_holder(c, id, b.get('employeeId'), b.get('since'), request.user.id,
+                                                          move=b.get('move', False))})
+
+
+class PositionsFromStaffView(ApiView):
+    @extend_schema(operation_id='jobs_positions_from_staff', responses=dict)
+    def post(self, request):
+        c = hr_company(request.user)
+        made = positions.make_from_staff(c, request.user.id)
+        return Response({**made, **positions.list_positions(c)})
+
+
+class PositionRuleView(ApiView):
+    @extend_schema(operation_id='jobs_positions_rule', request=RuleIn, responses=dict)
+    def put(self, request):
+        c = hr_company(request.user)
+        positions.set_require_for_hiring(c, _body(RuleIn, request)['requireForHiring'], request.user.id)
+        return Response(positions.list_positions(c))
+
+
+class VacantPositionsView(ApiView):
+    """For the hiring request form: anyone who may raise a hiring request picks from the vacant positions."""
+    @extend_schema(operation_id='jobs_positions_vacant', responses=dict)
+    def get(self, request):
+        from hajiri.core.settings_store import get_setting
+        if not has_role(request.user, 'hr', 'payroll_admin', 'recruiter', 'manager'):
+            raise ForbiddenError('Only people who can raise hiring requests see vacant positions.')
+        c = company_id_of(request.user)
+        rows = [{k: p[k] for k in ('id', 'code', 'title', 'designation', 'department', 'branch', 'orgUnitId', 'branchId',
+                                   'budgetMonthly')} for p in positions.vacant_positions(c)]
+        return Response({'positions': rows, 'required': bool(get_setting(c, positions.REQUIRE_KEY, False))})
+
+
+class HeadcountPlanView(ApiView):
+    @extend_schema(operation_id='jobs_headcount_plan', responses=dict)
+    def get(self, request):
+        fy = request.query_params.get('fiscalYear')
+        return Response(positions.plan(hr_company(request.user), int(fy) if fy and fy.isdigit() else None))
+
+    @extend_schema(operation_id='jobs_headcount_plan_save', request=PlanIn, responses=dict)
+    def put(self, request):
+        c = hr_company(request.user)
+        return Response(positions.save_plan(c, _body(PlanIn, request), request.user.id))

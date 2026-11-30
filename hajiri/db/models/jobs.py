@@ -5,7 +5,8 @@ from django.db.models.functions import Now
 
 from .base import CompanyQuerySet
 
-__all__ = ['JobFamily', 'JobGrade', 'JobDescription', 'JdAcknowledgement', 'MeritCycle', 'MeritProposal']
+__all__ = ['JobFamily', 'JobGrade', 'JobDescription', 'JdAcknowledgement', 'MeritCycle', 'MeritProposal', 'Position',
+           'HeadcountPlan']
 
 UUID7 = models.Func(function='uuidv7', output_field=models.UUIDField())
 
@@ -174,3 +175,63 @@ class MeritProposal(models.Model):
 
     def __str__(self):
         return f'MeritProposal {self.id}'
+
+
+class Position(models.Model):
+    """
+    A seat in the organisation (migration 0056): it exists whether or not someone sits in it. Vacant = active with no
+    holder (or a holder who has left). Frozen = kept but not to be filled now; closed = no longer needed. One person
+    holds at most one position (the database checks it).
+    """
+    class Status(models.TextChoices):
+        ACTIVE = 'active', 'Active'
+        FROZEN = 'frozen', 'Frozen'
+        CLOSED = 'closed', 'Closed'
+
+    id = models.UUIDField(primary_key=True, db_default=UUID7)
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='positions')
+    code = models.TextField()
+    title = models.TextField()
+    designation = models.ForeignKey('hajiri.Designation', models.DO_NOTHING, related_name='positions', blank=True, null=True)
+    org_unit = models.ForeignKey('hajiri.OrgUnit', models.DO_NOTHING, related_name='positions', blank=True, null=True)
+    branch = models.ForeignKey('hajiri.Branch', models.DO_NOTHING, related_name='positions', blank=True, null=True)
+    cost_centre = models.ForeignKey('hajiri.CostCentre', models.DO_NOTHING, related_name='positions', blank=True, null=True)
+    reports_to = models.ForeignKey('self', models.DO_NOTHING, related_name='direct_positions', blank=True, null=True)
+    fte = models.DecimalField(max_digits=3, decimal_places=2, db_default=1)
+    budget_monthly = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='active')
+    holder = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='positions', blank=True, null=True)
+    filled_since = models.DateField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'position'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'{self.code} {self.title}'
+
+
+class HeadcountPlan(models.Model):
+    """How many people (and what monthly cost) a department is planned to have in a Nepali fiscal year (0056)."""
+    id = models.UUIDField(primary_key=True, db_default=UUID7)
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='headcount_plans')
+    org_unit = models.ForeignKey('hajiri.OrgUnit', models.DO_NOTHING, related_name='headcount_plans')
+    fiscal_year = models.SmallIntegerField()                       # BS year the fiscal year starts in (2083 = 2083/84)
+    planned_headcount = models.IntegerField()
+    planned_monthly_cost = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    updated_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='updated_by', blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'headcount_plan'
+        unique_together = (('company', 'org_unit', 'fiscal_year'),)
