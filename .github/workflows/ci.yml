@@ -1,10 +1,9 @@
-# Hajiri CI: runs on every push (results show on the pull request too) and on demand.
+# Hajiri CI: quick checks on every push (about 1 minute). All green: the branch deploys (see deploy.yml).
 #
 #   checks (lint, secret scan) ──┐
-#   backend (migrations + all backend tests) ──┤── all green: the branch deploys (see deploy.yml)
-#   frontend (unit tests, build, size) ──┤
-#   browser (Playwright on the built web app) ──┘
+#   frontend (unit tests, build, size) ──┘
 #
+# The full backend and browser tests run on the laptop before a commit, not here (see .claude/CLAUDE.md).
 # A newer push to the same branch cancels the older run.
 name: CI
 
@@ -20,10 +19,7 @@ permissions:
   contents: read
 
 env:
-  PYTHON_VERSION: "3.13"
   NODE_VERSION: "22"
-  RUN_WORKER: "false"
-  DJANGO_SETTINGS_MODULE: config.settings
 
 jobs:
   checks:
@@ -42,39 +38,6 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-
-  backend:
-    name: Backend (migrations, tests)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18
-        env: { POSTGRES_USER: hajiri, POSTGRES_PASSWORD: hajiri, POSTGRES_DB: hajiri }
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U hajiri" --health-interval 5s --health-timeout 5s --health-retries 12
-    env:
-      DATABASE_URL: postgres://hajiri:hajiri@localhost:5432/hajiri
-    steps:
-      - uses: actions/checkout@v4
-      # Throwaway keys made for this run only (never stored anywhere).
-      - name: Generate run-only keys
-        run: |
-          python3 - >> "$GITHUB_ENV" <<'PY'
-          import base64, secrets
-          print(f"DJANGO_SECRET_KEY={secrets.token_urlsafe(48)}")
-          print(f"PASSWORD_PEPPER={secrets.token_urlsafe(32)}")
-          print(f"DATA_ENCRYPTION_KEY={base64.b64encode(secrets.token_bytes(32)).decode()}")
-          PY
-      - uses: astral-sh/setup-uv@v6
-        with: { enable-cache: true, cache-dependency-glob: "requirements*.txt" }
-      - run: uv venv --python ${{ env.PYTHON_VERSION }} && uv pip install -r requirements-dev.txt
-      - name: Apply every migration from scratch
-        run: .venv/bin/python manage.py migrate --noinput
-      - name: Models and migrations agree (no missing migration)
-        run: .venv/bin/python manage.py makemigrations --check --dry-run
-      - name: Tests
-        run: .venv/bin/python -m pytest -q -p no:cacheprovider tests --ignore=tests/e2e --durations=10
 
   frontend:
     name: Frontend (unit tests, build, size)
@@ -100,43 +63,3 @@ jobs:
           size=$(find dist/assets -name 'index-*.js' -exec gzip -c {} \; | wc -c)
           echo "Entry script: $((size / 1024)) kB gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$size" -lt 204800
-
-  browser:
-    name: Browser tests (Playwright)
-    runs-on: ubuntu-24.04   # Playwright has no Chromium build for ubuntu-latest (26.04) yet
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18
-        env: { POSTGRES_USER: hajiri, POSTGRES_PASSWORD: hajiri, POSTGRES_DB: hajiri }
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U hajiri" --health-interval 5s --health-timeout 5s --health-retries 12
-    env:
-      DATABASE_URL: postgres://hajiri:hajiri@localhost:5432/hajiri
-      E2E_SHOTS: ${{ github.workspace }}/e2e-shots
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "${{ env.NODE_VERSION }}"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Build the web app the browser tests open
-        working-directory: frontend
-        run: npm ci --no-audit --no-fund && npm run build
-      - uses: astral-sh/setup-uv@v6
-        with: { enable-cache: true, cache-dependency-glob: "requirements*.txt" }
-      - run: uv venv --python ${{ env.PYTHON_VERSION }} && uv pip install -r requirements-dev.txt
-      - name: Chromium
-        run: .venv/bin/python -m playwright install --with-deps chromium
-      - run: mkdir -p "$E2E_SHOTS"
-      - name: Sign-in, themes, menu, work week, e-signatures, screen fit, language
-        run: .venv/bin/python -m pytest -q -p no:cacheprovider tests/e2e --junitxml=reports/browser.xml
-      - name: Keep the test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: browser-report, path: reports/, retention-days: 14 }
-      - name: Keep screenshots when something failed
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with: { name: browser-screenshots, path: e2e-shots/, retention-days: 14 }
