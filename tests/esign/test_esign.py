@@ -386,3 +386,51 @@ def test_send_again_makes_a_fresh_draft_from_a_finished_document(client, people,
     assert old.status == 'voided'                                        # the old one stays as it was
     assert copy.original_file_id != old.original_file_id and copy.original_sha256 == old.original_sha256
     assert _api(client, 'post', f"/esign/requests/{new['id']}/send", people['hr']).json()['request']['status'] == 'sent'
+
+
+def _template_id(client, hr, code):
+    rows = _api(client, 'get', '/documents/templates', hr).json()
+    rows = rows if isinstance(rows, list) else rows.get('templates', rows)
+    return next(t['id'] for t in rows if t['code'] == code)
+
+
+def test_letter_template_becomes_a_signing_draft_with_fields_on_its_places(client, people, demo):
+    """The appointment letter (no places written in it) gets a "for the company" and an "accepted by" block; the
+    offer letter's own places are used; editing the text and rebuilding keeps the reference number; then both sign."""
+    hr = people['hr']
+    appt = _template_id(client, hr, 'appointment')
+    r = _api(client, 'post', '/esign/from-letter', hr, {'templateId': appt, 'employeeId': demo['sita'],
+                                                        'signatoryEmployeeId': demo['ram']})
+    assert r.status_code == 201, r.content
+    out = r.json()
+    req = out['request']
+    assert req['status'] == 'draft' and req['sequential'] and req['title'].startswith('Letter of appointment')
+    company, employee = req['signers']
+    assert company['employeeId'] == demo['ram'] and [p['kind'] for p in company['placements']] == ['signature']
+    assert employee['employeeId'] == demo['sita'] and [p['kind'] for p in employee['placements']] == ['signature', 'date']
+    ref = out['refNo']
+
+    # The offer letter has the places written in; a company place needs someone to sign for the company.
+    offer = _template_id(client, hr, 'offer')
+    assert _api(client, 'post', '/esign/from-letter', hr, {'templateId': offer, 'employeeId': demo['sita']}).status_code == 400
+    assert _api(client, 'post', '/esign/from-letter', hr, {'templateId': offer, 'employeeId': demo['sita'],
+                                                           'signatoryEmployeeId': demo['sita']}).status_code == 400
+    # Unknown fields in edited text are refused.
+    bad = _api(client, 'post', '/esign/from-letter', hr, {'templateId': appt, 'employeeId': demo['sita'],
+                                                          'body': 'Dear {{employee.nmae}}'})
+    assert bad.status_code == 400 and 'employee.nmae' in bad.json()['error']
+
+    # Rebuild the same draft with edited text and the employee's initials: same reference, new fields.
+    r = _api(client, 'post', '/esign/from-letter', hr, {
+        'templateId': appt, 'employeeId': demo['sita'], 'signatoryEmployeeId': demo['ram'], 'draftId': req['id'],
+        'body': 'Dear {{employee.name}},\n\nWelcome aboard as {{designation}}.\n\nInitials: {{initials.employee}}'})
+    assert r.status_code == 201, r.content
+    assert r.json()['refNo'] == ref and r.json()['request']['id'] == req['id']
+    kinds = [p['kind'] for p in r.json()['request']['signers'][1]['placements']]
+    assert kinds == ['initials', 'signature', 'date']
+
+    assert _api(client, 'post', f"/esign/requests/{req['id']}/send", hr).json()['request']['status'] == 'sent'
+    assert _sign(client, people['ram'], req['id']).status_code == 200
+    done = _sign(client, people['sita'], req['id'], values=[{'index': 2, 'value': '13 Mangsir 2083'}],
+                 initials=_signature_png())
+    assert done.json()['request']['status'] == 'completed', done.content

@@ -58,7 +58,15 @@ PLACEHOLDERS: list[dict[str, str]] = [
     {'key': 'ref_no', 'label': 'Letter reference number'},
     {'key': 'purpose', 'label': 'Purpose (from the request)'},
     {'key': 'addressed_to', 'label': 'Addressed to (from the request)'},
+    # Places to sign: a blank line on a printed letter; a signing field when the letter is sent for e-signing.
+    {'key': 'sign.employee', 'label': 'Employee signs here', 'group': 'sign'},
+    {'key': 'initials.employee', 'label': 'Employee initials here', 'group': 'sign'},
+    {'key': 'date.employee', 'label': 'Date the employee signs', 'group': 'sign'},
+    {'key': 'sign.company', 'label': 'Company signatory signs here', 'group': 'sign'},
+    {'key': 'date.company', 'label': 'Date the signatory signs', 'group': 'sign'},
 ]
+#: Placeholders that are places to sign, not data.
+SIGN_KEYS = {p['key'] for p in PLACEHOLDERS if p.get('group') == 'sign'}
 KEYS = {p['key'] for p in PLACEHOLDERS}
 LABEL = {p['key']: p['label'] for p in PLACEHOLDERS}
 TOKEN = re.compile(r'\{\{\s*([a-z_.]+)\s*\}\}')
@@ -196,7 +204,7 @@ p{margin:0 0 12px;text-align:justify}ul{margin:0 0 12px 18px;padding:0}li{margin
 
 
 def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html: str, body_html: str,
-                       signatory: dict, draft: bool = False, voided: str | None = None) -> str:
+                       signatory: dict, draft: bool = False, voided: str | None = None, closing: bool = True) -> str:
     """A4 printable letter with the company letterhead, reference and date, subject, body and signature block."""
     logo_url = company.get('logoDataUrl')
     logo = logo_url if logo_url and _LOGO_OK.match(logo_url) else brand_logo()
@@ -214,8 +222,8 @@ def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html
             f'<div class="meta"><div>Ref: <b>{esc(ref_no)}</b></div><div>Date: <b>{esc(date_bs)}</b></div></div>\n'
             f'<h1>{subject_html}</h1>\n'
             f'{body_html}\n'
-            f"<div class=\"sign\"><div class=\"line\"></div><b>{esc(signatory.get('name') or '')}</b>"
-            f"{esc(signatory.get('title') or '')}<br>{name}</div>\n"
+            + (f"<div class=\"sign\"><div class=\"line\"></div><b>{esc(signatory.get('name') or '')}</b>"
+               f"{esc(signatory.get('title') or '')}<br>{name}</div>\n" if closing else '') +
             f'<div class="foot">Reference {esc(ref_no)}. Issued from Hajiri; the reference can be verified with {name} HR.'
             f'{void_note}</div>\n'
             f'</body></html>')
@@ -355,6 +363,8 @@ def employee_letter_values(company_id: str, employee_id: str, *, ref_no: str | N
         'ref_no': ref_no,
         'purpose': purpose,
         'addressed_to': addressed_to,
+        # On a printed letter the places to sign are blank lines.
+        **{k: '____________' if k.startswith(('date.', 'initials.')) else '________________________' for k in SIGN_KEYS},
     }
 
 
@@ -376,6 +386,68 @@ The main terms of your appointment are:
 Your employment is governed by the Labour Act 2074, the Labour Rules 2075 and the company's policies as amended from time to time.
 
 Please sign and return a copy of this letter as your acceptance. We look forward to working with you."""},
+    {'code': 'offer', 'name': 'Offer letter', 'requestable': False, 'subject': 'Offer of employment', 'body':
+     """Dear {{employee.title}} {{employee.name}},
+
+Further to our discussions, we are pleased to offer you the position of **{{designation}}** in the {{department}} department of {{company.name}}.
+
+The terms of this offer are:
+- Joining date: {{join_date}}
+- Place of work: {{branch}}
+- Reporting to: {{manager.name}}
+- Employment type: {{employment_type}}
+- Monthly salary: {{salary.gross}} ({{salary.gross_words}}), with statutory benefits as per the Labour Act 2074
+- Probation period ending on {{probation_end}}
+
+This offer is subject to satisfactory reference checks and the documents requested by HR. A detailed appointment letter will be issued on joining.
+
+Please sign below to accept this offer.
+
+Yours sincerely,
+
+{{sign.company}}
+**{{signatory.name}}**
+{{signatory.title}}, {{company.name}}
+
+**Acceptance**
+
+I, {{employee.name}}, accept this offer on the terms above.
+
+{{sign.employee}}
+Date: {{date.employee}}"""},
+    {'code': 'nda', 'name': 'Non-disclosure agreement', 'requestable': False, 'subject': 'Confidentiality and non-disclosure agreement', 'body':
+     """This agreement is between {{company.name}} ("the Company") and {{employee.name}} ({{employee.code}}), {{designation}} ("the Employee").
+
+1. The Employee will keep confidential all information about the Company, its customers, suppliers, employees, prices, plans and systems that they learn during their employment.
+
+2. The Employee will use that information only for their work, will not copy or remove it except for their work, and will return it when their employment ends.
+
+3. These duties continue after the employment ends, for as long as the information is not public.
+
+4. This agreement is governed by the laws of Nepal.
+
+Each page initialled by the Employee: {{initials.employee}}
+
+For the Company:
+
+{{sign.company}}
+**{{signatory.name}}**, {{signatory.title}}
+Date: {{date.company}}
+
+The Employee:
+
+{{sign.employee}}
+**{{employee.name}}**
+Date: {{date.employee}}"""},
+    {'code': 'policy_acknowledgement', 'name': 'Policy acknowledgement', 'requestable': False, 'subject': 'Acknowledgement of company policies', 'body':
+     """I, {{employee.name}} ({{employee.code}}), {{designation}} at {{company.name}}, confirm that:
+
+- I have received and read the company's policies, including the code of conduct, leave, attendance and anti-harassment policies.
+- I understand them and agree to follow them, as amended from time to time.
+- I know whom to ask in HR if anything is unclear.
+
+{{sign.employee}}
+Date: {{date.employee}}"""},
     {'code': 'confirmation', 'name': 'Confirmation letter', 'requestable': False, 'subject': 'Confirmation of employment', 'body':
      """Dear {{employee.title}} {{employee.name}},
 

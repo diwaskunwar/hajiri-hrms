@@ -91,6 +91,13 @@ class SendView(ApiView):
         return Response({'request': services.send_request(request.user, id)})
 
 
+class FromLetterView(ApiView):
+    @extend_schema(operation_id='esign_from_letter', request=dict, responses=dict)
+    def post(self, request):
+        from .from_letter import from_letter
+        return Response(from_letter(request.user, request.data), status=201)
+
+
 class SendAgainView(ApiView):
     @extend_schema(operation_id='esign_request_send_again', request=None, responses=dict)
     def post(self, request, id):

@@ -702,7 +702,8 @@ def build_letter(company_id: str, tpl: dict, employee_id: str, *, ref_no: str, p
     s = letter_settings(company_id)
     html = render_letter_html(company=head, ref_no=ref_no, date_bs=values.get('today') or bs_label(npt_today()),
                               subject_html=subject_html, body_html=body['html'],
-                              signatory={'name': s.get('signatoryName'), 'title': s.get('signatoryTitle')}, draft=preview)
+                              signatory={'name': s.get('signatoryName'), 'title': s.get('signatoryTitle')}, draft=preview,
+                              closing='sign.company' not in tpl['body'])
     return {'html': html, 'missing': list(missing), 'subject': subject_text(subject_html)}
 
 

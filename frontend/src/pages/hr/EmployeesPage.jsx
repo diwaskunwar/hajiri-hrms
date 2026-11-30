@@ -1,8 +1,9 @@
-import { Alert, Avatar, Button, Code, Drawer, Group, List, Modal, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Avatar, Button, Code, Drawer, Group, List, Modal, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { IconCheck, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { employees as empApi } from '../../api';
+import { useCompanies } from '../../auth/CompaniesProvider';
 import { DataTable } from '../../components/DataTable';
 import { EmployeeForm } from '../../components/EmployeeForm';
 import { PageHeader } from '../../components/PageHeader';
@@ -16,7 +17,16 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('active');
   const q = useQuery(() => empApi.list({ search, status }), [search, status]);
-  const [create, setCreate] = useState(false);
+  // ?add=1 opens "Add employee" (after choosing another company there, the app reopens it in that company).
+  const [params, setParams] = useSearchParams();
+  const [create, setCreateState] = useState(params.get('add') === '1');
+  const setCreate = (v) => {
+    setCreateState(v);
+    if (!v && params.get('add')) setParams({}, { replace: true });
+  };
+  const { me: myCos, active, switchTo } = useCompanies();
+  // Companies where this person may add employees (HR or admin there).
+  const hrCompanies = (myCos?.companies ?? []).filter((c) => c.roles.some((r) => ['hr', 'admin', 'owner'].includes(r)));
   const [busy, setBusy] = useState(false);
   const [imp, setImp] = useState(false);
   const [csv, setCsv] = useState('');
@@ -134,6 +144,17 @@ export default function EmployeesPage() {
         ]}
       />
       <Drawer opened={create} onClose={() => setCreate(false)} title="Add employee" position="right" size="lg">
+        {hrCompanies.length > 1 ? (
+          <Select
+            label="Company"
+            description="The new employee joins this company. Departments, job titles and shifts below are that company's."
+            data={hrCompanies.map((c) => ({ value: c.id, label: c.name }))}
+            value={active?.id ?? null}
+            allowDeselect={false}
+            mb="md"
+            onChange={(id) => id && id !== active?.id && switchTo(id, '/employees?add=1')}
+          />
+        ) : null}
         <EmployeeForm
           busy={busy}
           submitLabel="Add employee"
@@ -141,7 +162,7 @@ export default function EmployeesPage() {
             setBusy(true);
             try {
               const r = await empApi.create(draft);
-              toast.ok('Employee added.');
+              toast.ok(hrCompanies.length > 1 && active ? `Employee added to ${active.name}.` : 'Employee added.');
               setCreate(false);
               nav(`/employees/${r.id}`);
             } catch (e) {

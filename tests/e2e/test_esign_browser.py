@@ -385,3 +385,48 @@ def test_hr_sends_a_voided_document_again(new_page, setup):
     page.get_by_role('dialog', name='Edit draft').wait_for(state='detached', timeout=30000)
     assert SignatureRequest.objects.filter(title='Browser agreement', status='sent').count() == 1
     assert SignatureRequest.objects.get(pk=rid).status == 'voided'
+
+
+def test_hr_sends_an_offer_letter_from_a_template(new_page, setup, login_as):
+    """Use a letter template: the offer letter's text is editable, the employee's details fill it and the signing
+    fields land on its places to sign, for the company signatory first and then the employee."""
+    base, client, hr, sita, demo = setup
+    login_as(['employee'], employee_id=demo['ram'])                    # Ram signs for the company: needs a sign-in
+    shots = Path(os.environ.get('E2E_SHOTS', '/tmp'))
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, hr.email)
+    page.goto(f'{base}/employees/signatures')
+    page.get_by_role('button', name='Send a document').click()
+    page.locator('.mantine-SegmentedControl-label', has_text='Use a letter template').click()
+    page.get_by_role('textbox', name='Letter template').or_(page.get_by_role('combobox', name='Letter template')).first.click()
+    page.get_by_role('option', name='Offer letter').click()
+    text = page.get_by_role('textbox', name='Letter text')
+    text.wait_for()
+    assert '{{sign.employee}}' in text.input_value()
+    text.fill(text.input_value() + '\n\nWelcome to the team.')
+    page.screenshot(path=str(shots / 'esign-letter.png'))
+    page.get_by_role('button', name='Next').click()
+
+    page.get_by_role('textbox', name='The letter is for').or_(page.get_by_role('combobox', name='The letter is for')).first.click()
+    page.get_by_role('option', name='Sita Sharma (E001)').click()
+    page.get_by_role('textbox', name='Signs for the company').or_(page.get_by_role('combobox', name='Signs for the company')).first.click()
+    page.get_by_role('option', name='Ram Thapa (E002)').click()
+    page.get_by_role('button', name='Next').click()
+
+    page.get_by_text('New fields go to').wait_for(timeout=30000)
+    page.wait_for_selector('[data-box]', timeout=15000)
+    assert page.locator('[data-box]').count() == 3                     # company signature, employee signature and date
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(shots / 'esign-letter-fields.png'))
+    page.get_by_role('button', name='Next').click()
+    page.get_by_role('button', name='Send', exact=True).click()
+    page.get_by_role('dialog', name='Send a document for signing').wait_for(state='detached', timeout=30000)
+
+    r = SignatureRequest.objects.get(title__startswith='Offer of employment')
+    assert r.status == 'sent' and r.sequential
+    signers = list(r.signers.order_by('sort_order'))
+    assert [str(s.employee_id) for s in signers] == [demo['ram'], demo['sita']]
+    assert [p['kind'] for p in signers[1].placements] == ['signature', 'date']
+    assert errors == []
