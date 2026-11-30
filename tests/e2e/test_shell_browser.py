@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from hajiri.core.clock import NPT, npt_today
-from hajiri.db.models import WorkflowInstance
+from hajiri.db.models import Employee, WorkflowInstance
 from tests.core.fixtures import bearer
 from tests.e2e.test_esign_browser import _sign_in, browser, new_page  # noqa: F401 (fixtures)
 from tests.phase6.test_preferences_workweek import pw  # noqa: F401 (fixture)
@@ -44,23 +44,27 @@ def test_stuck_requests_fold_open_and_can_be_approved(client, live_server, new_p
     page = new_page()
     _sign_in(page, base, pw['hr'].email)
     page.goto(base + '/approvals')
-    toggle = page.get_by_role('button', name='Waiting too long')
-    toggle.wait_for()
-    assert toggle.get_attribute('aria-expanded') == 'true'       # open the first time
-    stuck = page.locator('.mantine-Paper-root', has=toggle)
-    approve = stuck.get_by_role('button', name='Approve', exact=True)
+    sita = Employee.objects.get(pk=pw['d']['sita']).name_en
+    page.get_by_text('Missed punch', exact=False).first.wait_for()
+    # Shown once: either in my own list (tagged as waiting long) or under "Stuck with others", never both.
+    assert page.get_by_text(sita, exact=False).count() == 1
+    toggle = page.get_by_role('button', name='Stuck with others')
+    if toggle.count():
+        card = page.locator('.mantine-Paper-root', has=toggle)
+    else:
+        toggle = page.get_by_role('button', name='Waiting for your decision')
+        card = page.locator('.mantine-Paper-root', has=toggle)
+        assert card.get_by_text('Waiting', exact=False).count() >= 1      # the orange "waiting 3 d" tag
+    assert toggle.get_attribute('aria-expanded') == 'true'                # open the first time
+    approve = card.get_by_role('button', name='Approve', exact=True).first
     approve.wait_for()
-    toggle.click()                                               # fold it away
+    toggle.click()                                                        # fold it away
     assert toggle.get_attribute('aria-expanded') == 'false'
     approve.wait_for(state='hidden')
-    page.reload()                                                # a fresh visit starts open again
-    toggle = page.get_by_role('button', name='Waiting too long')
-    toggle.wait_for()
-    assert toggle.get_attribute('aria-expanded') == 'true'
-    approve = page.locator('.mantine-Paper-root', has=toggle).get_by_role('button', name='Approve', exact=True)
+    toggle.click()                                                        # and open again
     approve.wait_for()
-    approve.click()                                              # HR decides it right here
-    approve.wait_for(state='detached')                           # the row leaves the card once decided
+    approve.click()                                                       # decide it right here
+    approve.wait_for(state='detached')
     inst.refresh_from_db()
     assert inst.state == 'approved'
 

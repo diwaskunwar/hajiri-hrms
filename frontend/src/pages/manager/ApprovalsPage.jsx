@@ -518,6 +518,8 @@ export default function ApprovalsPage() {
           onChanged={() => void q.reload()}
           onDetails={(it) => void openDetail(it)}
           renderSummary={(it) => (it.summary && Object.keys(it.summary).length ? <Summary item={it} /> : null)}
+          mine={new Set(items.map((i) => i.instanceId))}
+          kind={kind}
         />
       ) : null}
 
@@ -574,10 +576,22 @@ export default function ApprovalsPage() {
                       <Summary item={it} />
                     </Stack>
                     <Stack gap={8} align="flex-end" style={{ marginLeft: 'auto' }}>
-                      <Text size="xs" c="dimmed" ta="right" title={new Date(it.createdAt).toLocaleString('en-GB')}>
-                        {relativeTime(it.createdAt)}
-                        {it.totalSteps > 1 ? `, step ${it.step + 1} of ${it.totalSteps}` : ''}
-                      </Text>
+                      <Group gap={6} wrap="nowrap" justify="flex-end">
+                        {Date.now() - new Date(it.createdAt).getTime() >= 48 * 3600 * 1000 ? (
+                          <Badge size="sm" variant="light" color="orange">
+                            Waiting {relativeTime(it.createdAt).replace(/ ago$/, '')}
+                          </Badge>
+                        ) : (
+                          <Text size="xs" c="dimmed" title={new Date(it.createdAt).toLocaleString('en-GB')}>
+                            {relativeTime(it.createdAt)}
+                          </Text>
+                        )}
+                        {it.totalSteps > 1 ? (
+                          <Text size="xs" c="dimmed">
+                            step {it.step + 1} of {it.totalSteps}
+                          </Text>
+                        ) : null}
+                      </Group>
                       <Group gap={6} wrap="nowrap">
                         <Button variant="subtle" color="gray" size="xs" onClick={() => void openDetail(it)}>
                           Details

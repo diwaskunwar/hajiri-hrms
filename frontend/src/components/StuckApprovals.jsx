@@ -26,18 +26,23 @@ const waited = (h) => (h >= 48 ? `${Math.round(h / 24)} days` : `${h} hours`);
  * For HR on Approvals: requests waiting two days or more, who they are waiting on, and "Move to…" to give the step
  * to someone else (another manager, a deputy, HR). The move is recorded on the request and in the audit log.
  */
-export function StuckApprovals({ onChanged, onDetails, renderSummary }) {
+/**
+ * `mine`: ids already in the person's own list (left out here, so nothing shows twice). `kind`: the page's type
+ * filter ('all' or an object type), applied here too.
+ */
+export function StuckApprovals({ onChanged, onDetails, renderSummary, mine, kind = 'all' }) {
   const q = useQuery(() => wfApi.stuck(48), []);
   const [moving, setMoving] = useState(null);
   const [rejecting, setRejecting] = useState(null);
   const [busy, setBusy] = useState(null);
-  const items = q.data?.items ?? [];
+  const all = q.data?.items ?? [];
+  const items = all.filter((it) => !mine?.has(it.instanceId) && (kind === 'all' || it.objectType === kind));
   const approve = async (it) => {
     setBusy(it.instanceId);
     try {
       await wfApi.approve(it.instanceId);
       toast.ok(`${it.employee?.nameEn || 'The request'} approved.`, 'Approved');
-      q.setData({ ...q.data, items: items.filter((x) => x.instanceId !== it.instanceId) });
+      q.setData({ ...q.data, items: all.filter((x) => x.instanceId !== it.instanceId) });
       onChanged?.();
     } catch (e) {
       toast.err(e, 'Could not approve');
@@ -49,11 +54,11 @@ export function StuckApprovals({ onChanged, onDetails, renderSummary }) {
   return (
     <Section
       id="approvals.stuck"
-      title="Waiting too long"
+      title="Stuck with others"
       icon={<IconHourglassHigh size={18} stroke={1.6} color="var(--hj-warn)" />}
       count={items.length}
       countColor="orange"
-      hint="These requests have waited two days or more. Remind the person, or move the request to someone who can decide."
+      hint="Waiting two days or more on someone else. Remind them, decide it yourself, or move it to someone who can."
     >
       <Stack gap={0}>
         {items.slice(0, 20).map((it) => (
@@ -112,7 +117,7 @@ export function StuckApprovals({ onChanged, onDetails, renderSummary }) {
           item={rejecting}
           onClose={() => setRejecting(null)}
           onDone={() => {
-            q.setData({ ...q.data, items: items.filter((x) => x.instanceId !== rejecting.instanceId) });
+            q.setData({ ...q.data, items: all.filter((x) => x.instanceId !== rejecting.instanceId) });
             setRejecting(null);
             onChanged?.();
           }}
