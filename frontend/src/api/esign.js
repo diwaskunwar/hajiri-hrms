@@ -16,6 +16,7 @@ export const esign = {
   uploadPages: (fileId) => get(`/esign/uploads/${fileId}/pages`),
 
   bulk: (b) => post('/esign/bulk', b),
+  fromLetter: (b) => post('/esign/from-letter', b),
   batch: (batchId) => get('/esign/requests', { batch: batchId }),
   remindBatch: (batchId) => post(`/esign/batches/${batchId}/remind`),
   sendBatch: (batchId) => post(`/esign/batches/${batchId}/send`),

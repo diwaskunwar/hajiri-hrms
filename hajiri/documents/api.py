@@ -119,7 +119,8 @@ def verify(request, doc_id):
 @authentication_classes(AUTH)
 @permission_classes(HR)
 def placeholders(request):
-    return Response({'placeholders': services.placeholders(request.user)})
+    from .letter_samples import frame
+    return Response({'placeholders': services.placeholders(request.user), 'frame': frame()})
 
 
 @extend_schema(methods=['GET'], responses=dict)

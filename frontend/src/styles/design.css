@@ -810,3 +810,26 @@ html[data-motion='off'] .hj-today-bar span { animation: none; }
   .hj-sd { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .hj-sd-side { order: -1; max-height: 38dvh; }
 }
+
+/* ---------------------------------------------------------------- letter editor (Word-like) */
+.hj-letter-editor .mantine-RichTextEditor-content .ProseMirror {
+  min-height: var(--hj-letter-min, 320px); font-size: 14px; line-height: 1.6; color: #17191e; background: #fff;
+}
+.hj-letter-editor .mantine-RichTextEditor-content { background: #fff; }
+.hj-letter-editor table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+.hj-letter-editor td, .hj-letter-editor th { border: 1px solid #9aa2ad; padding: 4px 6px; vertical-align: top; }
+.hj-letter-editor table[data-sign] td { border: 1px dashed #dde1e6; }   /* signature lines side by side: no border when printed */
+.hj-chip {
+  display: inline-block; padding: 0 6px; margin: 0 1px; border-radius: 6px; font-size: 0.92em; line-height: 1.5;
+  background: color-mix(in srgb, var(--mantine-color-blue-5) 14%, white); color: var(--mantine-color-blue-9);
+  border: 1px solid color-mix(in srgb, var(--mantine-color-blue-5) 40%, white); white-space: nowrap; user-select: all;
+}
+.hj-chip-sign { background: #fff4e6; color: #a34700; border-color: #ffc078; }
+.ProseMirror-selectednode.hj-chip { outline: 2px solid var(--mantine-color-blue-5); }
+
+/* Letter step: the editor and the live preview side by side; each scrolls on its own. */
+.hj-letter-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 12px; flex: 1; min-height: 0; }
+.hj-letter-split > * { min-height: 0; }
+.hj-letter-pane { border: 1px solid var(--hj-line-soft); border-radius: 12px; }
+.hj-letter-preview { background: var(--hj-line-soft); border-radius: 12px; }
+@media (max-width: 900px) { .hj-letter-split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); } }

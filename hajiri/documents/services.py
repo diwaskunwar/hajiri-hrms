@@ -702,7 +702,9 @@ def build_letter(company_id: str, tpl: dict, employee_id: str, *, ref_no: str, p
     s = letter_settings(company_id)
     html = render_letter_html(company=head, ref_no=ref_no, date_bs=values.get('today') or bs_label(npt_today()),
                               subject_html=subject_html, body_html=body['html'],
-                              signatory={'name': s.get('signatoryName'), 'title': s.get('signatoryTitle')}, draft=preview)
+                              signatory={'name': s.get('signatoryName'), 'title': s.get('signatoryTitle')}, draft=preview,
+                              closing='sign.company' not in tpl['body'], full=tpl['body'].lstrip().startswith('<'),
+                              footer_text=s.get('footerText'))
     return {'html': html, 'missing': list(missing), 'subject': subject_text(subject_html)}
 
 
@@ -747,6 +749,12 @@ def issue_letter(user: AuthUser, body: dict) -> dict:
                .values('id', 'code', 'subject', 'body', 'active', 'visible_to_employee').first())
         if not tpl or not tpl['active']:
             raise NotFoundError('template not found')
+        if b.get('subject') is not None or b.get('body') is not None:      # edited for this letter only
+            tpl = {**tpl, 'subject': b.get('subject') if b.get('subject') is not None else tpl['subject'],
+                   'body': b.get('body') if b.get('body') is not None else tpl['body']}
+            bad = unknown_placeholders(tpl['subject'], tpl['body'])
+            if bad:
+                raise BadRequestError(f"These are not known details: {', '.join(bad)}. Insert them from the list.")
         employee_row(company_id, b['employeeId'])
         assert_not_self(user, b['employeeId'], 'another HR user must issue a letter to you; request it from My documents')
         purpose, addressed_to = b.get('purpose'), b.get('addressedTo')

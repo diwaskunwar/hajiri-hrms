@@ -12,4 +12,5 @@ pyuca==1.2
 segno==1.6.6
 cryptography==50.0.2
 pyHanko==0.38.2
+reportlab==4.4.4
 pywebpush==2.5.0

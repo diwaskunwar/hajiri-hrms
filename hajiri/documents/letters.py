@@ -53,12 +53,21 @@ PLACEHOLDERS: list[dict[str, str]] = [
     {'key': 'company.name', 'label': 'Company name'},
     {'key': 'company.address', 'label': 'Company address'},
     {'key': 'company.pan', 'label': 'Company PAN'},
+    {'key': 'company.logo', 'label': 'Company logo'},
     {'key': 'signatory.name', 'label': 'Signatory name'},
     {'key': 'signatory.title', 'label': 'Signatory title'},
     {'key': 'ref_no', 'label': 'Letter reference number'},
     {'key': 'purpose', 'label': 'Purpose (from the request)'},
     {'key': 'addressed_to', 'label': 'Addressed to (from the request)'},
+    # Places to sign: a blank line on a printed letter; a signing field when the letter is sent for e-signing.
+    {'key': 'sign.employee', 'label': 'Employee signs here', 'group': 'sign'},
+    {'key': 'initials.employee', 'label': 'Employee initials here', 'group': 'sign'},
+    {'key': 'date.employee', 'label': 'Date the employee signs', 'group': 'sign'},
+    {'key': 'sign.company', 'label': 'Company signatory signs here', 'group': 'sign'},
+    {'key': 'date.company', 'label': 'Date the signatory signs', 'group': 'sign'},
 ]
+#: Placeholders that are places to sign, not data.
+SIGN_KEYS = {p['key'] for p in PLACEHOLDERS if p.get('group') == 'sign'}
 KEYS = {p['key'] for p in PLACEHOLDERS}
 LABEL = {p['key']: p['label'] for p in PLACEHOLDERS}
 TOKEN = re.compile(r'\{\{\s*([a-z_.]+)\s*\}\}')
@@ -71,8 +80,14 @@ def npt_today() -> str:
 
 def unknown_placeholders(*texts: str) -> list[str]:
     """Placeholders used in a template that are not on the whitelist (a typo would otherwise print blank)."""
+    from .letter_html import field_keys, is_html
     bad: dict[str, None] = {}
     for t in texts:
+        if is_html(t):                    # the document editor: details are chips, only their keys can be wrong
+            for k in field_keys(t):
+                if k not in KEYS:
+                    bad[k] = None
+            continue
         for m in TOKEN.finditer(t):
             if m[1] not in KEYS:
                 bad[m[1]] = None
@@ -121,7 +136,10 @@ _BULLET = re.compile(r'^\s*[-•]\s+')
 def render_body(body: str, values: dict, *, mark: bool = False) -> dict:
     """Render the body to HTML paragraphs and lists. `mark` highlights missing values (preview only).
     Returns {'html', 'missing'}."""
+    from .letter_html import is_html, to_html
     missing: dict[str, None] = {}
+    if is_html(body):                     # written in the document editor
+        return {'html': to_html(body, values, missing, mark), 'missing': list(missing)}
     clean = re.sub(r'\r\n?', '\n', body).replace('\u0000', '')
     blocks = [b.strip() for b in re.split(r'\n\s*\n', clean)]
     blocks = [b for b in blocks if b]
@@ -187,16 +205,19 @@ body{font-family:Manrope,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto
 .head img{height:34px;display:block}.co{text-align:right;font-size:12px;color:#4b505a}.co b{display:block;font-size:15px;color:#17191e}
 .meta{display:flex;justify-content:space-between;margin:22px 0 18px;font-size:12.5px;color:#4b505a}.meta b{color:#17191e;font-weight:600}
 h1{font-size:15px;text-align:center;text-decoration:underline;text-underline-offset:4px;margin:8px 0 18px;font-weight:700}
-p{margin:0 0 12px;text-align:justify}ul{margin:0 0 12px 18px;padding:0}li{margin:2px 0}
+p{margin:0 0 12px;text-align:justify}ul,ol{margin:0 0 12px 18px;padding:0}li{margin:2px 0}.body h1,.body h2,.body h3{text-decoration:none;margin:14px 0 8px}.body hr{border:0;border-top:2px solid #12773a;margin:6px 0 10px}.body img.logo{height:40px}
+table{border-collapse:collapse;width:100%;margin:6px 0 12px}td,th{border:1px solid #9aa2ad;padding:4px 6px;vertical-align:top;text-align:left}
+table.sign td,table.sign th{border:none;padding:0 18px 0 0}th{background:#f1f3f5;font-weight:600;width:34%}
 .sign{margin-top:46px}.sign .line{width:200px;border-top:1px solid #17191e;margin-bottom:6px}.sign b{display:block}
 .foot{margin-top:40px;font-size:10.5px;color:#8a8f99;border-top:1px solid #e6e7ea;padding-top:8px}
-.missing{background:#fff1c2;color:#8a5a00;border-radius:3px;padding:0 3px;font-family:ui-monospace,monospace;font-size:11.5px}
+.missing{background:#fff1c2;color:#8a5a00;border-radius:3px;padding:0 3px;font-size:12px}
 .wm{position:fixed;top:38%;left:0;right:0;text-align:center;font-size:110px;font-weight:800;color:rgba(200,30,30,.10);transform:rotate(-24deg);pointer-events:none;letter-spacing:.1em}
 @media print{body{margin:0 auto;padding:0}}"""
 
 
 def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html: str, body_html: str,
-                       signatory: dict, draft: bool = False, voided: str | None = None) -> str:
+                       signatory: dict, draft: bool = False, voided: str | None = None, closing: bool = True,
+                       full: bool = False, footer_text: str | None = None) -> str:
     """A4 printable letter with the company letterhead, reference and date, subject, body and signature block."""
     logo_url = company.get('logoDataUrl')
     logo = logo_url if logo_url and _LOGO_OK.match(logo_url) else brand_logo()
@@ -207,15 +228,22 @@ def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html
     head_logo = f'<img src="{esc(logo)}" alt="">' if logo else '<span></span>'
     wm_html = f'<div class="wm">{wm}</div>' if wm else ''
     void_note = f' This letter was voided: {esc(voided)}.' if voided else ''
+    foot_note = f'{esc(footer_text)} · ' if footer_text else ''
+    if full:                              # written in the document editor: the letter is the whole page
+        return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(ref_no)}</title>\n'
+                f'<style>\n{_STYLE}\n</style></head><body>\n{wm_html}\n'
+                f'<div class="body">{body_html}</div>\n'
+                f'<div class="foot">{foot_note}Reference {esc(ref_no)}. Issued from Hajiri.{void_note}</div>\n'
+                f'</body></html>')
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(ref_no)}</title>\n'
             f'<style>\n{_STYLE}\n</style></head><body>\n'
             f'{wm_html}\n'
             f'<div class="head">{head_logo}<div class="co">{co}</div></div>\n'
             f'<div class="meta"><div>Ref: <b>{esc(ref_no)}</b></div><div>Date: <b>{esc(date_bs)}</b></div></div>\n'
             f'<h1>{subject_html}</h1>\n'
-            f'{body_html}\n'
-            f"<div class=\"sign\"><div class=\"line\"></div><b>{esc(signatory.get('name') or '')}</b>"
-            f"{esc(signatory.get('title') or '')}<br>{name}</div>\n"
+            f'<div class="body">{body_html}</div>\n'
+            + (f"<div class=\"sign\"><div class=\"line\"></div><b>{esc(signatory.get('name') or '')}</b>"
+               f"{esc(signatory.get('title') or '')}<br>{name}</div>\n" if closing else '') +
             f'<div class="foot">Reference {esc(ref_no)}. Issued from Hajiri; the reference can be verified with {name} HR.'
             f'{void_note}</div>\n'
             f'</body></html>')
@@ -223,7 +251,7 @@ def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html
 
 # ---------------------------------------------------------------- values for an employee
 
-DEFAULT_LETTER_SETTINGS = {'signatoryName': None, 'signatoryTitle': 'Human Resources', 'refPrefix': 'HR'}
+DEFAULT_LETTER_SETTINGS = {'signatoryName': None, 'signatoryTitle': 'Human Resources', 'refPrefix': 'HR', 'footerText': None}
 
 
 SETTINGS_KEY = 'documents.letters'
@@ -350,15 +378,20 @@ def employee_letter_values(company_id: str, employee_id: str, *, ref_no: str | N
         'company.name': head['name'],
         'company.address': head['address'],
         'company.pan': head['pan'],
+        'company.logo': head.get('logoDataUrl') if _LOGO_OK.match(head.get('logoDataUrl') or '') else None,
         'signatory.name': s.get('signatoryName'),
         'signatory.title': s.get('signatoryTitle'),
         'ref_no': ref_no,
         'purpose': purpose,
         'addressed_to': addressed_to,
+        # On a printed letter the places to sign are blank lines.
+        **{k: '____________' if k.startswith(('date.', 'initials.')) else '________________________' for k in SIGN_KEYS},
     }
 
 
 # ---------------------------------------------------------------- built-in templates
+
+from .letter_samples import SAMPLES as _SAMPLES  # noqa: E402
 
 BUILTIN_TEMPLATES: list[dict] = [
     {'code': 'appointment', 'name': 'Appointment letter', 'requestable': False, 'subject': 'Letter of appointment', 'body':
@@ -376,6 +409,68 @@ The main terms of your appointment are:
 Your employment is governed by the Labour Act 2074, the Labour Rules 2075 and the company's policies as amended from time to time.
 
 Please sign and return a copy of this letter as your acceptance. We look forward to working with you."""},
+    {'code': 'offer', 'name': 'Offer letter', 'requestable': False, 'subject': 'Offer of employment', 'body':
+     """Dear {{employee.title}} {{employee.name}},
+
+Further to our discussions, we are pleased to offer you the position of **{{designation}}** in the {{department}} department of {{company.name}}.
+
+The terms of this offer are:
+- Joining date: {{join_date}}
+- Place of work: {{branch}}
+- Reporting to: {{manager.name}}
+- Employment type: {{employment_type}}
+- Monthly salary: {{salary.gross}} ({{salary.gross_words}}), with statutory benefits as per the Labour Act 2074
+- Probation period ending on {{probation_end}}
+
+This offer is subject to satisfactory reference checks and the documents requested by HR. A detailed appointment letter will be issued on joining.
+
+Please sign below to accept this offer.
+
+Yours sincerely,
+
+______________________________
+**{{signatory.name}}**
+{{signatory.title}}, {{company.name}}
+
+**Acceptance**
+
+I, {{employee.name}}, accept this offer on the terms above.
+
+______________________________
+Date: ____________"""},
+    {'code': 'nda', 'name': 'Non-disclosure agreement', 'requestable': False, 'subject': 'Confidentiality and non-disclosure agreement', 'body':
+     """This agreement is between {{company.name}} ("the Company") and {{employee.name}} ({{employee.code}}), {{designation}} ("the Employee").
+
+1. The Employee will keep confidential all information about the Company, its customers, suppliers, employees, prices, plans and systems that they learn during their employment.
+
+2. The Employee will use that information only for their work, will not copy or remove it except for their work, and will return it when their employment ends.
+
+3. These duties continue after the employment ends, for as long as the information is not public.
+
+4. This agreement is governed by the laws of Nepal.
+
+Each page initialled by the Employee: __________
+
+For the Company:
+
+______________________________
+**{{signatory.name}}**, {{signatory.title}}
+Date: ____________
+
+The Employee:
+
+______________________________
+**{{employee.name}}**
+Date: ____________"""},
+    {'code': 'policy_acknowledgement', 'name': 'Policy acknowledgement', 'requestable': False, 'subject': 'Acknowledgement of company policies', 'body':
+     """I, {{employee.name}} ({{employee.code}}), {{designation}} at {{company.name}}, confirm that:
+
+- I have received and read the company's policies, including the code of conduct, leave, attendance and anti-harassment policies.
+- I understand them and agree to follow them, as amended from time to time.
+- I know whom to ask in HR if anything is unclear.
+
+______________________________
+Date: ____________"""},
     {'code': 'confirmation', 'name': 'Confirmation letter', 'requestable': False, 'subject': 'Confirmation of employment', 'body':
      """Dear {{employee.title}} {{employee.name}},
 
@@ -460,6 +555,27 @@ DEFAULT_CATEGORIES: list[dict] = [
 ]
 
 
+# The built-in letters are complete documents (letter_samples); the older plain-text versions above are replaced.
+for _t in BUILTIN_TEMPLATES:
+    if 'body' in _t and _t['code'] in _SAMPLES:
+        _t['legacy_body'] = _t['body']
+        _t.update(_SAMPLES[_t['code']])
+
+
+def upgrade_builtin_letters(company_id: str) -> int:
+    """Built-in letters nobody has edited (no updated_by) that are still in the older plain-text format become the
+    new complete documents. Edited or custom templates are never touched."""
+    new = {t['code']: t for t in BUILTIN_TEMPLATES if t['code'] in _SAMPLES}
+    n = 0
+    for row in (LetterTemplate.objects.for_company(company_id)
+                .filter(is_builtin=True, updated_by__isnull=True, code__in=list(new)).values('id', 'code', 'body')):
+        if row['body'].lstrip().startswith('<'):
+            continue
+        t = new[row['code']]
+        n += LetterTemplate.objects.for_company(company_id).filter(pk=row['id']).update(subject=t['subject'], body=t['body'])
+    return n
+
+
 def seed_document_defaults(company_id: str) -> dict:
     """Idempotent per-company defaults: document categories, built-in letter templates and the letter-request workflow.
     Codes the company already has are left alone (HR may have renamed or switched them off). Returns how many rows
@@ -475,6 +591,7 @@ def seed_document_defaults(company_id: str) -> dict:
                            requestable=t['requestable'], is_builtin=True)
             for t in BUILTIN_TEMPLATES if t['code'] not in have]
     LetterTemplate.objects.bulk_create(tpls, ignore_conflicts=True)
+    upgrade_builtin_letters(company_id)
     WorkflowDefinition.objects.get_or_create(company_id=company_id, object_type='letter_request',
                                              defaults={'steps': [{'role': 'hr'}]})
     return {'categories': len(cats), 'templates': len(tpls)}

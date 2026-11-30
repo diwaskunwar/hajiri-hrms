@@ -210,8 +210,7 @@ def test_hr_places_drags_and_sends(new_page, setup, tmp_path):
     page.get_by_text('agreement.pdf').or_(page.get_by_text('contract.pdf')).first.wait_for(timeout=15000)
     page.get_by_role('textbox', name='Title').fill('Contract from the browser')
     page.get_by_role('button', name='Next').click()                                 # 2. signers
-    page.get_by_role('textbox', name='Add a signer').or_(page.get_by_role('combobox', name='Add a signer')).first.click()
-    page.get_by_role('option', name='Sita Sharma (E001)').click()
+    _add_people(page, 'Sita Sharma (E001)')
     page.get_by_role('button', name='Next').click()                                 # 3. place fields
     page.wait_for_selector('canvas', timeout=15000)
 
@@ -232,6 +231,9 @@ def test_hr_places_drags_and_sends(new_page, setup, tmp_path):
     page.get_by_role('button', name='Initials', exact=True).click()                 # initials, then on every page
     sheet.click(position={'x': box['width'] * 0.85, 'y': box['height'] * 0.93})
     page.get_by_role('button', name='Copy to every page').click()
+    page.get_by_role('button', name='Me (fill now)').first.click()                      # HR's own text, printed in at send
+    sheet.click(position={'x': box['width'] * 0.6, 'y': box['height'] * 0.1})
+    page.get_by_role('textbox', name='Your text').fill('Hetauda site')
     page.screenshot(path=str(Path(os.environ.get('E2E_SHOTS', '/tmp')) / 'esign-editor.png'))
     assert page.evaluate(FITS), 'the dialog must fit the window; only its panels scroll'
 
@@ -243,6 +245,7 @@ def test_hr_places_drags_and_sends(new_page, setup, tmp_path):
     assert r.status == 'sent'
     placements = r.signers.get().placements
     assert [p['kind'] for p in placements] == ['signature', 'text', 'initials', 'initials']
+    assert [(f['kind'], f['value']) for f in r.prefilled] == [('text', 'Hetauda site')]
     assert placements[1]['label'] == 'Employee ID' and {p['page'] for p in placements[2:]} == {0, 1}
     # The drag moved the box right of where it was dropped (centred on 30% of the width).
     assert placements[0]['x'] > 0.3 - 0.15 + 0.03
@@ -385,3 +388,133 @@ def test_hr_sends_a_voided_document_again(new_page, setup):
     page.get_by_role('dialog', name='Edit draft').wait_for(state='detached', timeout=30000)
     assert SignatureRequest.objects.filter(title='Browser agreement', status='sent').count() == 1
     assert SignatureRequest.objects.get(pk=rid).status == 'voided'
+
+
+def _add_people(page, *names):
+    """Step 2: pick several people in "Add people", then Add."""
+    box = page.get_by_role('textbox', name='Add people').or_(page.get_by_role('combobox', name='Add people')).first
+    for n in names:
+        box.click()
+        page.get_by_role('option', name=n).click()
+    page.get_by_role('button', name='Add', exact=True).click()
+
+
+def _editor_type(page, scope, text):
+    """Type at the end of the document editor."""
+    ed = scope.locator('.hj-letter-editor .ProseMirror')
+    ed.click()
+    page.keyboard.press('ControlOrMeta+End')
+    page.keyboard.press('End')
+    page.keyboard.type(text)
+
+
+def test_hr_writes_a_letter_in_the_editor_and_places_fields(new_page, setup, login_as):
+    """Write or use a template: the offer letter opens in the document editor with a live preview; a detail chip and
+    signature lines are inserted from the toolbar; the next steps place the signing fields on the page."""
+    base, client, hr, sita, demo = setup
+    login_as(['employee'], employee_id=demo['ram'])                    # Ram signs for the company: needs a sign-in
+    shots = Path(os.environ.get('E2E_SHOTS', '/tmp'))
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, hr.email)
+    page.goto(f'{base}/employees/signatures')
+    page.get_by_role('button', name='Send a document').click()
+    page.locator('.mantine-SegmentedControl-label', has_text='Write or use a template').click()
+    page.get_by_role('textbox', name='Start from').or_(page.get_by_role('combobox', name='Start from')).first.click()
+    page.get_by_role('option', name='Offer letter').click()
+    page.locator('.hj-letter-editor .ProseMirror').wait_for()
+    assert page.locator('.hj-letter-editor .hj-chip', has_text='Employee full name').count() >= 1   # details are chips
+    _editor_type(page, page, ' Welcome to the team. ')
+    page.get_by_role('button', name='Insert detail').click()
+    page.get_by_role('menuitem', name='Line manager').click()
+    before = page.locator('.hj-letter-editor table[data-sign]').count()
+    page.get_by_role('button', name='Insert signature lines').click()
+    lines = page.get_by_role('dialog', name='Insert signature lines')
+    lines.get_by_role('textbox', name='Add a line').fill('Employee ID')
+    lines.get_by_role('button', name='Add', exact=True).click()
+    lines.get_by_role('checkbox', name='Full name').uncheck()
+    lines.get_by_role('button', name='Insert', exact=True).click()             # both sides (the default)
+    assert page.locator('.hj-letter-editor table[data-sign]').count() == before + 1
+    page.locator('.hj-letter-preview canvas').first.wait_for(timeout=20000)     # the live preview
+    page.wait_for_timeout(1200)
+    page.screenshot(path=str(shots / 'esign-letter.png'))
+    page.get_by_role('button', name='Next').click()
+
+    page.get_by_role('textbox', name='The letter is for').or_(page.get_by_role('combobox', name='The letter is for')).first.click()
+    page.get_by_role('option', name='Sita Sharma (E001)').click()          # adds Sita to the people
+    _add_people(page, 'Ram Thapa (E002)')
+    page.get_by_role('button', name='Move Ram Thapa up').click()           # Ram first
+    page.locator('.mantine-SegmentedControl-label', has_text='In order (1 → 2 → 3)').click()
+    page.screenshot(path=str(shots / 'esign-people.png'))
+    page.get_by_role('button', name='Next').click()
+
+    page.get_by_text('New fields go to').wait_for(timeout=30000)
+    page.wait_for_selector('canvas', timeout=15000)
+    assert page.locator('[data-box]').count() == 0                     # HR places the fields
+    sheet = page.locator('[data-page="0"]')
+    box = sheet.bounding_box()
+    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.75})    # Ram's signature (first signer)
+    page.get_by_role('button', name='Sita Sharma').first.click()                   # new fields go to Sita
+    sheet.click(position={'x': box['width'] * 0.7, 'y': box['height'] * 0.75})
+    page.get_by_role('button', name='Date', exact=True).click()
+    sheet.click(position={'x': box['width'] * 0.7, 'y': box['height'] * 0.85})
+    page.wait_for_timeout(300)
+    page.screenshot(path=str(shots / 'esign-letter-fields.png'))
+    page.get_by_role('button', name='Next').click()
+    page.get_by_role('button', name='Send', exact=True).click()
+    page.get_by_role('dialog', name='Send a document for signing').wait_for(state='detached', timeout=30000)
+
+    r = SignatureRequest.objects.get(title__startswith='Offer of employment')
+    assert r.status == 'sent' and r.sequential
+    signers = list(r.signers.order_by('sort_order'))
+    assert [str(s.employee_id) for s in signers] == [demo['ram'], demo['sita']]
+    assert [p['kind'] for p in signers[0].placements] == ['signature']
+    assert [p['kind'] for p in signers[1].placements] == ['signature', 'date']
+    assert errors == []
+
+
+def test_issue_a_letter_edit_it_and_send_it_for_signing(new_page, setup):
+    """Documents → Letters → Issue a letter: edit this letter in the document editor (a detail chip from the menu),
+    the preview follows; Send for signing opens the signing steps with the letter and employee already chosen."""
+    base, client, hr, sita, demo = setup
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, hr.email)
+    page.goto(f'{base}/employees/documents')
+    page.locator('.mantine-SegmentedControl-label', has_text='Letters').first.click()
+    page.get_by_role('button', name='Issue a letter').click()
+    drawer = page.get_by_role('dialog', name='Issue a letter')
+    drawer.get_by_role('textbox', name='Employee').or_(drawer.get_by_role('combobox', name='Employee')).first.click()
+    page.get_by_role('option', name='Sita Sharma (E001)').click()
+    drawer.get_by_role('textbox', name='Letter').or_(drawer.get_by_role('combobox', name='Letter')).first.click()
+    page.get_by_role('option', name='Appointment letter').click()
+    _editor_type(page, drawer, ' Welcome aboard, ')
+    drawer.get_by_role('button', name='Insert detail').click()
+    page.get_by_role('menuitem', name='Employee first name').click()
+    page.frame_locator('iframe[title="Letter preview"]').get_by_text('Welcome aboard').wait_for(timeout=15000)
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(Path(os.environ.get('E2E_SHOTS', '/tmp')) / 'issue-letter.png'))
+    assert page.evaluate(FITS), 'the letter screen must fit the window; only its sides scroll'
+
+    drawer.get_by_role('button', name='Send for signing').click()
+    wizard = page.get_by_role('dialog', name='Send a document for signing')
+    wizard.get_by_text('The letter is for').wait_for()
+    wizard.get_by_role('button', name='Next').click()                     # makes the letter with Sita's details
+    wizard.get_by_text('New fields go to').wait_for(timeout=30000)
+    page.wait_for_selector('[data-page="0"]', timeout=15000)
+    sheet = page.locator('[data-page="0"]')
+    box = sheet.bounding_box()
+    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.8})    # her signature
+    wizard.get_by_role('button', name='Date', exact=True).click()
+    sheet.click(position={'x': box['width'] * 0.7, 'y': box['height'] * 0.8})
+    wizard.get_by_role('button', name='Next').click()
+    wizard.get_by_role('button', name='Send', exact=True).click()
+    wizard.wait_for(state='detached', timeout=30000)
+
+    r = SignatureRequest.objects.get(title__startswith='Letter of appointment')
+    assert r.status == 'sent'
+    s = r.signers.get()
+    assert str(s.employee_id) == demo['sita'] and [p['kind'] for p in s.placements] == ['signature', 'date']
+    assert errors == []

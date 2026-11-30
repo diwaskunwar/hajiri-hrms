@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Badge,
   Button,
+  FileButton,
   Group,
   Kbd,
   Paper,
@@ -15,10 +16,11 @@ import {
   Tooltip,
   UnstyledButton,
 } from '@mantine/core';
-import { IconCopy, IconFiles, IconTrash, IconX } from '@tabler/icons-react';
+import { IconCopy, IconFiles, IconPhoto, IconTrash, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from '../../lib/toast';
 import { EditableBox, PdfPages } from './PdfPages';
-import { FIELD_TYPES, fieldName, kindOf, newBox } from './fields';
+import { FIELD_TYPES, fieldName, kindOf, newBox, TYPES_FOR } from './fields';
 
 /** Boxes per person on one document (the server allows the same). */
 export const MAX_FIELDS = 200;
@@ -40,6 +42,11 @@ export function FieldEditor({ url, roles, active, setActive, onChangeRole }) {
   const clip = useRef(null);
   const role = roles[active];
   const sel = selected ? roles[selected[0]]?.placements[selected[1]] : null;
+  const allowed = TYPES_FOR[role?.me ? 'me' : 'person'];
+  // A type the chosen person cannot have (e.g. a signature for "Me") falls back to their first one.
+  useEffect(() => {
+    if (role && !allowed.includes(armed)) setArmed(allowed[0]);
+  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = useCallback(
     (ri, box) => {
@@ -53,8 +60,10 @@ export function FieldEditor({ url, roles, active, setActive, onChangeRole }) {
   );
 
   const place = (page, fx, fy, kind = armed) => {
-    if (!role || !kind) return;
-    add(active, newBox(kind, page, fx, fy));
+    if (!role || !kind || !allowed.includes(kind)) return;
+    const box = newBox(kind, page, fx, fy);
+    if (role.me) box.value = kind === 'name' ? '' : kind === 'checkbox' ? 'true' : '';
+    add(active, box);
   };
 
   const change = useCallback(
@@ -84,7 +93,12 @@ export function FieldEditor({ url, roles, active, setActive, onChangeRole }) {
     onChangeRole(ri, (s) => ({ ...s, placements: [...s.placements, ...extra.slice(0, room)] }));
   };
   const moveTo = (ri, bi, to) => {
-    const b = roles[ri].placements[bi];
+    const src = roles[ri].placements[bi];
+    const toMe = !!roles[to].me;
+    if (!TYPES_FOR[toMe ? 'me' : 'person'].includes(kindOf(src)))
+      return toast.err(new Error(toMe ? 'You can fill text, dates, names, ticks and pictures yourself, not signatures.' : 'Only you can add a picture.'));
+    const { value, ...rest } = src;
+    const b = toMe ? { ...rest, value: value ?? '' } : rest;
     remove(ri, bi);
     onChangeRole(to, (s) => ({ ...s, placements: [...s.placements, b] }));
     setActive(to);
@@ -148,7 +162,10 @@ export function FieldEditor({ url, roles, active, setActive, onChangeRole }) {
               {roles.map((r, i) => (
                 <UnstyledButton
                   key={r.key}
-                  onClick={() => setActive(i)}
+                  onClick={() => {
+                    setActive(i);
+                    setSelected(null);
+                  }}
                   className="hj-fe-role"
                   data-active={i === active || undefined}
                   style={{ '--c': r.color }}
@@ -170,7 +187,7 @@ export function FieldEditor({ url, roles, active, setActive, onChangeRole }) {
               Fields
             </Text>
             <SimpleGrid cols={2} spacing={6}>
-              {Object.entries(FIELD_TYPES).map(([k, f]) => {
+              {Object.entries(FIELD_TYPES).filter(([k]) => allowed.includes(k)).map(([k, f]) => {
                 const Icon = f.icon;
                 return (
                   <Tooltip key={k} label={`${f.hint}. Drag onto the page, or pick and click.`} openDelay={500}>
@@ -239,7 +256,7 @@ export function FieldEditor({ url, roles, active, setActive, onChangeRole }) {
                       id={`edit-field-${ri}-${bi}`}
                       box={b}
                       color={r.color}
-                      label={`${fieldName(b)} · ${r.name}`}
+                      label={r.me ? `${fieldName(b)}${b.value && kindOf(b) !== 'image' && kindOf(b) !== 'checkbox' ? `: ${b.value}` : ''} · Me` : `${fieldName(b)} · ${r.name}`}
                       selected={selected?.[0] === ri && selected?.[1] === bi}
                       onSelect={() => {
                         setActive(ri);
@@ -283,7 +300,15 @@ export function FieldEditor({ url, roles, active, setActive, onChangeRole }) {
                     <Text size="sm" fw={600} truncate>
                       {r.name}
                     </Text>
-                    {r.placements.some((b) => kindOf(b) === 'signature') ? (
+                    {r.me ? (
+                      <Badge size="xs" variant="light" color="gray">
+                        you fill now
+                      </Badge>
+                    ) : r.role === 'fill' ? (
+                      <Badge size="xs" variant="light" color={r.placements.length ? 'blue' : 'orange'}>
+                        fills in
+                      </Badge>
+                    ) : r.placements.some((b) => kindOf(b) === 'signature') ? (
                       <Badge size="xs" variant="light" color="green">
                         signs
                       </Badge>
@@ -356,7 +381,8 @@ function FieldSettings({ box, roles, roleIndex, onChange, onMove, onDuplicate, o
           ))}
         </Stack>
       </div>
-      {t.labelled ? (
+      {box.value !== undefined ? <MyValue box={box} onChange={onChange} /> : null}
+      {t.labelled && box.value === undefined ? (
         <>
           <TextInput
             label="Field label"
@@ -397,5 +423,45 @@ function FieldSettings({ box, roles, roleIndex, onChange, onMove, onDuplicate, o
         </Button>
       </Stack>
     </Stack>
+  );
+}
+
+/** What HR fills in now for their own ("Me") field: text, a date, a tick, or a picture (PNG or JPEG, up to 300 KB). */
+function MyValue({ box, onChange }) {
+  const kind = kindOf(box);
+  if (kind === 'checkbox')
+    return <Switch label="Ticked" checked={box.value === 'true'} onChange={(e) => onChange({ ...box, value: e.currentTarget.checked ? 'true' : '' })} />;
+  if (kind === 'image')
+    return (
+      <Stack gap={6}>
+        {box.value ? <img src={box.value} alt="Your picture" style={{ maxWidth: '100%', maxHeight: 90, objectFit: 'contain' }} /> : null}
+        <FileButton
+          accept="image/png,image/jpeg"
+          onChange={(file) => {
+            if (!file) return;
+            if (file.size > 300 * 1024) return toast.err(new Error('Use a picture under 300 KB.'));
+            const r = new FileReader();
+            r.onload = () => onChange({ ...box, value: String(r.result) });
+            r.readAsDataURL(file);
+          }}
+        >
+          {(props) => (
+            <Button {...props} size="xs" variant="light" leftSection={<IconPhoto size={14} />}>
+              {box.value ? 'Change picture' : 'Add picture'}
+            </Button>
+          )}
+        </FileButton>
+      </Stack>
+    );
+  return (
+    <TextInput
+      label="Your text"
+      description="Printed into the document when it is sent."
+      value={box.value ?? ''}
+      maxLength={200}
+      placeholder={kind === 'date' ? 'e.g. 14 Mangsir 2083' : kind === 'name' ? 'e.g. Suman Thapa' : ''}
+      onChange={(e) => onChange({ ...box, value: e.currentTarget.value })}
+      data-autofocus
+    />
   );
 }

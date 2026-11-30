@@ -91,6 +91,24 @@ class SendView(ApiView):
         return Response({'request': services.send_request(request.user, id)})
 
 
+class FromLetterView(ApiView):
+    @extend_schema(operation_id='esign_from_letter', request=dict, responses=dict)
+    def post(self, request):
+        from .from_letter import from_letter
+        return Response(from_letter(request.user, request.data), status=201)
+
+
+class LetterPreviewView(ApiView):
+    @extend_schema(operation_id='esign_letter_preview', request=dict, responses={(200, 'application/pdf'): bytes})
+    def post(self, request):
+        from django.http import HttpResponse
+
+        from .from_letter import letter_preview
+        res = HttpResponse(letter_preview(request.user, request.data), content_type='application/pdf')
+        res['Cache-Control'] = 'no-store'
+        return res
+
+
 class SendAgainView(ApiView):
     @extend_schema(operation_id='esign_request_send_again', request=None, responses=dict)
     def post(self, request, id):
