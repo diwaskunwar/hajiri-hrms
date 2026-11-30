@@ -241,3 +241,26 @@ class PolicyView(HiringView):
     @extend_schema(request=dict, responses=dict)
     def put(self, request):
         return Response({'policy': services.set_policy(request.user, request.data)})
+
+
+class WebhookView(HiringView):
+    """The careers webhook key: whether one is set, a new one (shown once), or none."""
+    @extend_schema(operation_id='api_v1_hiring_webhook_retrieve', responses=dict)
+    def get(self, request):
+        from hajiri.careers.webhook import webhook_info
+        return Response({'webhook': webhook_info(request.user)})
+
+    @extend_schema(operation_id='api_v1_hiring_webhook_create', request=None, responses=dict)
+    def post(self, request):
+        from hajiri.careers.webhook import new_key
+        return Response({'webhook': new_key(request.user)})
+
+    @extend_schema(operation_id='api_v1_hiring_webhook_update', request=dict, responses=dict)
+    def put(self, request):
+        from hajiri.careers.webhook import set_origins
+        return Response({'webhook': set_origins(request.user, request.data)})
+
+    @extend_schema(operation_id='api_v1_hiring_webhook_destroy', responses=dict)
+    def delete(self, request):
+        from hajiri.careers.webhook import remove_key
+        return Response({'webhook': remove_key(request.user)})

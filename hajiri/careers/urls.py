@@ -12,6 +12,9 @@ urlpatterns = [
     path('careers/<str:code>/<uuid:job_id>', spa, name='company_job'),
     # Public JSON (no session): company websites and job boards.
     path('api/v1/public/careers/jobs', views.JobListApi.as_view(), name='api_jobs'),
+    # Receive-only: applications a company website sends from its server, with the company's key (careers/webhook).
+    path('api/v1/public/careers/webhook', views.WebhookApi.as_view(), name='api_webhook'),
+    path('api/v1/public/careers/webhook/jobs', views.WebhookJobsApi.as_view(), name='api_webhook_jobs'),
     path('api/v1/public/careers/jobs/<str:job_id>', views.JobApi.as_view(), name='api_job'),
     path('api/v1/public/careers/jobs/<str:job_id>/apply', views.ApplyApi.as_view(), name='api_apply'),
     path('api/v1/public/careers/companies/<str:code>/jobs', views.CompanyJobListApi.as_view(), name='api_company_jobs'),

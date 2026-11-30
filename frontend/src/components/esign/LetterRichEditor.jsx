@@ -153,6 +153,13 @@ const LINE_CHOICES = [
 const esc2 = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** The signature lines HTML: a block on the left, on the right, or two side by side (a borderless table). */
+/** A .docx file as HTML for the letter editor (pictures are not brought over). Throws if it cannot be read. */
+export async function wordToHtml(file) {
+  const mammoth = await import('mammoth/mammoth.browser');
+  const { value: html } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+  return html || '<p></p>';
+}
+
 export function signLinesHtml({ side, headings, lines }) {
   const block = (heading, align) => {
     const a = align ? ` style="text-align: ${align}"` : '';

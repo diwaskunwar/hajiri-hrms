@@ -391,12 +391,12 @@ def test_hr_sends_a_voided_document_again(new_page, setup):
 
 
 def _add_people(page, *names):
-    """Step 2: pick several people in "Add people", then Add."""
+    """Step 2: click each name in "Add people" (each click adds that person)."""
     box = page.get_by_role('textbox', name='Add people').or_(page.get_by_role('combobox', name='Add people')).first
     for n in names:
         box.click()
         page.get_by_role('option', name=n).click()
-    page.get_by_role('button', name='Add', exact=True).click()
+        page.locator('.hj-person', has_text=n.split(' (')[0]).first.wait_for()
 
 
 def _editor_type(page, scope, text):
@@ -517,4 +517,38 @@ def test_issue_a_letter_edit_it_and_send_it_for_signing(new_page, setup):
     assert r.status == 'sent'
     s = r.signers.get()
     assert str(s.employee_id) == demo['sita'] and [p['kind'] for p in s.placements] == ['signature', 'date']
+    assert errors == []
+
+
+def test_issue_a_blank_letter_typed_by_hr(new_page, setup):
+    """Issue a letter → Letter → Blank letter: HR types the subject and text, the preview follows, Issue letter saves
+    it without a template. The menu also offers Upload a Word file and Upload a PDF to sign."""
+    from hajiri.db.models import IssuedLetter
+    base, client, hr, sita, demo = setup
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, hr.email)
+    page.goto(f'{base}/employees/documents')
+    page.locator('.mantine-SegmentedControl-label', has_text='Letters').first.click()
+    page.get_by_role('button', name='Issue a letter').click()
+    drawer = page.get_by_role('dialog', name='Issue a letter')
+    drawer.get_by_role('textbox', name='Employee').or_(drawer.get_by_role('combobox', name='Employee')).first.click()
+    page.get_by_role('option', name='Sita Sharma (E001)').click()
+    drawer.get_by_role('textbox', name='Letter').or_(drawer.get_by_role('combobox', name='Letter')).first.click()
+    expect(page.get_by_role('option', name='Upload a Word file (.docx)')).to_be_visible()
+    expect(page.get_by_role('option', name='Upload a PDF to sign')).to_be_visible()
+    page.get_by_role('option', name='Blank letter').click()
+    drawer.get_by_role('textbox', name='Subject').fill('Thank you note')
+    _editor_type(page, drawer, ' Thank you for your hard work this year.')
+    page.frame_locator('iframe[title="Letter preview"]').get_by_text('hard work this year').wait_for(timeout=15000)
+    assert page.evaluate(FITS)
+    issue = drawer.get_by_role('button', name='Issue letter')
+    with page.context.expect_page():
+        if not issue.is_enabled():
+            drawer.get_by_label('Issue anyway with these left blank').check()
+        issue.click()
+    page.get_by_text('issued.').first.wait_for(timeout=15000)
+    row = IssuedLetter.objects.get(subject='Thank you note')
+    assert row.template_id is None and row.template_code == 'custom' and 'hard work this year' in row.html
     assert errors == []

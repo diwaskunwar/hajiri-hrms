@@ -17,12 +17,12 @@ import {
   TextInput,
 } from '@mantine/core';
 import { IconAlertTriangle, IconBan, IconEye, IconMail, IconPrinter, IconSignature } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
-import { LetterRichEditor } from '../../components/esign/LetterRichEditor';
+import { LetterRichEditor, wordToHtml } from '../../components/esign/LetterRichEditor';
 import { LetterWorkspace } from '../../components/esign/LetterWorkspace';
 import { SendWizard } from '../../components/esign/SendWizard';
 import { fmtDate } from '../../lib/format';
@@ -67,6 +67,11 @@ export function LetterFrame({ html, height = 640 }) {
  * text for this letter only (details and places to sign can be inserted); "Send for signing" opens the signing steps
  * with this letter, where signature, name, date and other fields are placed on the page.
  */
+// "Letter" choices besides the templates.
+const BLANK = '__blank__';
+const WORD = '__word__';
+const PDF = '__pdf__';
+
 export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssued }) {
   const tpls = useQuery(() => docsApi.templates(), [], { enabled: opened });
   const ph = useQuery(() => docsApi.placeholders(), [], { enabled: opened });
@@ -81,6 +86,8 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState({ subject: '', body: '' });
   const [signing, setSigning] = useState(null); // prefill for the signing steps
+  const [own, setOwn] = useState(false); // a blank or Word letter (no template)
+  const wordInput = useRef(null);
 
   useEffect(() => {
     if (!opened) return;
@@ -90,6 +97,7 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
     setAddressedTo(request?.addressed_to ?? '');
     setAllowMissing(false);
     setPreview(null);
+    setOwn(false);
   }, [opened, request, employeeId]);
 
   const templates = (tpls.data?.templates ?? []).filter((t) => t.active !== false);
@@ -102,13 +110,42 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
   }, [tpl]);
   // The edited text, sent only when it differs from the template.
   const edited = !!tpl && (text.subject !== tpl.subject || text.body !== tpl.body);
-  const override = edited ? { subject: text.subject, body: text.body } : {};
+  const override = own || edited ? { subject: text.subject, body: text.body } : {};
+  const ready = own ? !!text.subject.trim() && !!text.body.replace(/<[^>]+>/g, '').trim() : !!templateId;
+  const blankBody = () => ph.data?.frame?.blank ?? '<p></p>';
+
+  const pickLetter = (v) => {
+    if (v === PDF) {
+      setSigning({ upload: true, employeeId: emp, employeeName: null });
+      return;
+    }
+    if (v === BLANK || v === WORD) {
+      setTemplateId(null);
+      setOwn(true);
+      setVisible(true);
+      setText({ subject: '', body: blankBody() });
+      if (v === WORD) wordInput.current?.click();
+      return;
+    }
+    setOwn(false);
+    setTemplateId(v);
+  };
+  const loadWord = async (file) => {
+    if (!file) return;
+    try {
+      const body = await wordToHtml(file);
+      setText({ subject: file.name.replace(/\.docx$/i, ''), body });
+      toast.ok('Word document loaded. Check the layout; pictures are not brought over.');
+    } catch {
+      toast.err(new Error('That Word file could not be read. Save it as .docx and try again.'));
+    }
+  };
   const usesPurpose = !!tpl?.body && /\{\{\s*purpose\s*\}\}/.test(tpl.body + tpl.subject);
   const usesAddressee = !!tpl?.body && /\{\{\s*addressed_to\s*\}\}/.test(tpl.body + tpl.subject);
 
   // Live preview whenever the inputs settle.
   useEffect(() => {
-    if (!opened || !emp || !templateId) {
+    if (!opened || !emp || !ready) {
       setPreview(null);
       return;
     }
@@ -118,7 +155,7 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
       try {
         const r = await docsApi.preview({
           employeeId: emp,
-          templateId,
+          ...(own ? {} : { templateId }),
           purpose: purpose.trim() || null,
           addressedTo: addressedTo.trim() || null,
           ...override,
@@ -137,14 +174,14 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
       alive = false;
       clearTimeout(t);
     };
-  }, [opened, emp, templateId, purpose, addressedTo, edited, text.subject, text.body]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [opened, emp, templateId, own, ready, purpose, addressedTo, edited, text.subject, text.body]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const issue = async () => {
-    if (!emp || !templateId) return;
+    if (!emp || !ready) return;
     setBusy(true);
     try {
       const r = await docsApi.issue({
-        templateId,
+        ...(own ? {} : { templateId }),
         employeeId: emp,
         visibleToEmployee: visible,
         purpose: purpose.trim() || null,
@@ -176,12 +213,23 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
           label="Letter"
           required
           searchable
-          value={templateId}
-          onChange={setTemplateId}
+          value={own ? BLANK : templateId}
+          onChange={(v) => v && pickLetter(v)}
           disabled={!!request}
           allowDeselect={false}
-          data={templates.map((t) => ({ value: t.id, label: t.name }))}
-          placeholder={tpls.loading ? 'Loading templates…' : 'Choose a template'}
+          data={[
+            { group: 'Templates', items: templates.map((t) => ({ value: t.id, label: t.name })) },
+            {
+              group: 'Start another way',
+              items: [
+                { value: BLANK, label: own ? 'Own letter (blank or Word)' : 'Blank letter' },
+                { value: WORD, label: 'Upload a Word file (.docx)' },
+                { value: PDF, label: 'Upload a PDF to sign' },
+              ],
+            },
+          ]}
+          placeholder={tpls.loading ? 'Loading templates…' : 'Choose a template, a blank letter or upload'}
+          nothingFoundMessage="No letter with that name"
         />
       </SimpleGrid>
       {usesPurpose || request || usesAddressee || request?.addressed_to ? (
@@ -206,17 +254,33 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
           <Checkbox mt="xs" label="Issue anyway with these left blank" checked={allowMissing} onChange={(e) => setAllowMissing(e.currentTarget.checked)} />
         </Alert>
       ) : null}
-      {tpl ? (
+      <input
+        ref={wordInput}
+        type="file"
+        hidden
+        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        onChange={(e) => {
+          loadWord(e.currentTarget.files?.[0]);
+          e.currentTarget.value = '';
+        }}
+      />
+      {tpl || own ? (
         <>
           <Group justify="space-between" align="flex-end">
             <TextInput
               label="Subject"
+              required={own}
+              placeholder="e.g. Letter of appointment"
               style={{ flex: 1 }}
               value={text.subject}
               maxLength={160}
               onChange={(e) => setText({ ...text, subject: e.currentTarget.value })}
             />
-            {edited ? (
+            {own ? (
+              <Button size="xs" variant="subtle" color="gray" onClick={() => wordInput.current?.click()}>
+                Upload a Word file
+              </Button>
+            ) : edited ? (
               <Button size="xs" variant="subtle" color="gray" onClick={() => setText({ subject: tpl.subject, body: tpl.body })}>
                 Back to the template text
               </Button>
@@ -231,12 +295,14 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
             minHeight={560}
           />
           <Text size="xs" c="dimmed">
-            Changes are for this letter only; the template stays as it is.
+            {own
+              ? 'Type the letter, or upload a Word file. Insert details (name, job title...) from the toolbar.'
+              : 'Changes are for this letter only; the template stays as it is.'}
           </Text>
         </>
       ) : (
         <Text size="sm" c="dimmed">
-          Choose a letter to start.
+          Choose a template, start a blank letter, or upload a Word file or a PDF.
         </Text>
       )}
     </Stack>
@@ -271,15 +337,15 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
             <Button
               variant="light"
               leftSection={<IconSignature {...ICON} />}
-              disabled={!emp || !templateId || !!preview?.unknown?.length}
-              onClick={() => setSigning({ templateId, subject: text.subject, body: text.body, name: tpl?.name, employeeId: emp, employeeName: null })}
+              disabled={!emp || !ready || !!preview?.unknown?.length}
+              onClick={() => setSigning({ templateId: own ? null : templateId, subject: text.subject, body: text.body, name: tpl?.name ?? text.subject, employeeId: emp, employeeName: null })}
             >
               Send for signing
             </Button>
             <Button
               leftSection={<IconPrinter {...ICON} />}
               loading={busy}
-              disabled={!emp || !templateId || (missing.length > 0 && !allowMissing) || !!preview?.unknown?.length}
+              disabled={!emp || !ready || (missing.length > 0 && !allowMissing) || !!preview?.unknown?.length}
               onClick={issue}
             >
               Issue letter

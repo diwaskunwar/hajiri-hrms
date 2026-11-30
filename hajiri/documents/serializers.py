@@ -118,7 +118,7 @@ class LetterPreviewIn(serializers.Serializer):
 
 
 class LetterIssueIn(serializers.Serializer):
-    templateId = serializers.UUIDField()
+    templateId = serializers.UUIDField(required=False)   # none for a blank or uploaded Word letter (subject and body given)
     employeeId = serializers.UUIDField()
     # This letter's own text, when HR edited it before issuing (the template stays as it is).
     subject = _text(160, required=False, trim_whitespace=False)

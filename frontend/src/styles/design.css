@@ -551,6 +551,12 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 #root { height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; }
 .hj-main { height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .hj-page { min-width: 0; }
+/* The page's title band stays at the top while the content under it scrolls (not on short screens, where it would
+   take too much room). */
+@media (min-height: 640px) {
+  /* The second shadow is a strip of the page background above the band, so rows never show behind its corners. */
+  .hj-hero { position: sticky; top: 12px; z-index: 20; box-shadow: var(--hj-shadow-soft), 0 -28px 0 0 var(--hj-canvas); }
+}
 
 /* Sign-in: exactly one screen tall at any height; the form side scrolls inside when it must, and the showcase sheds
    cards as the screen gets shorter. */
