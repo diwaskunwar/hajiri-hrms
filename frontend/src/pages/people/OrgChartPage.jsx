@@ -1,10 +1,25 @@
-import { ActionIcon, Badge, Box, Button, Group, Paper, Skeleton, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import {
+  ActionIcon,
+  Badge,
+  Box,
+  Button,
+  Group,
+  Paper,
+  SegmentedControl,
+  Skeleton,
+  Stack,
+  Text,
+  TextInput,
+  Tooltip,
+  UnstyledButton,
+} from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { IconChevronDown, IconChevronRight, IconSearch, IconSitemap } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { IconChevronDown, IconChevronRight, IconFocusCentered, IconMinus, IconPlus, IconSearch, IconSitemap } from '@tabler/icons-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { people } from '../../api/people';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
+import { PageToolbar } from '../../components/PageToolbar';
 import { PersonAvatar } from '../../components/people/PersonAvatar';
 import { PersonCardModal } from '../../components/people/PersonCardModal';
 import { useQuery } from '../../lib/useQuery';
@@ -97,6 +112,159 @@ function NodeRow({ node, tree, depth, expanded, toggle, highlight, onOpen }) {
   );
 }
 
+const LEAF_STACK = 4; // more leaf reports than this stack in a column under their manager, so the chart stays narrow
+
+function Card({ node, tree, open, toggle, hit, onOpen }) {
+  const kids = tree.children.get(node.id) ?? [];
+  const team = tree.size.get(node.id) ?? 0;
+  return (
+    <div className="hj-org-card" data-hit={hit || undefined}>
+      <UnstyledButton onClick={() => onOpen(node.id)} className="hj-org-open" aria-label={`Open ${node.name_en}`}>
+        <PersonAvatar id={node.id} name={node.name_en} hasAvatar={node.has_avatar} size={36} />
+        <div style={{ minWidth: 0, textAlign: 'left' }}>
+          <Text size="sm" fw={700} truncate>
+            {node.name_en}
+          </Text>
+          <Text size="xs" c="dimmed" truncate>
+            {node.designation || '—'}
+          </Text>
+          {node.unit_name ? (
+            <Text size="xs" c="dimmed" truncate>
+              {node.unit_name}
+            </Text>
+          ) : null}
+        </div>
+      </UnstyledButton>
+      {kids.length ? (
+        <UnstyledButton
+          className="hj-org-toggle"
+          onClick={() => toggle(node.id)}
+          aria-label={open ? `Collapse ${node.name_en}` : `Expand ${node.name_en}`}
+        >
+          {open ? <IconChevronDown size={12} stroke={2} /> : <IconChevronRight size={12} stroke={2} />}
+          {team} {team === 1 ? 'report' : 'in team'}
+        </UnstyledButton>
+      ) : null}
+    </div>
+  );
+}
+
+function Branch({ node, tree, expanded, toggle, highlight, onOpen }) {
+  const kids = tree.children.get(node.id) ?? [];
+  const open = expanded.has(node.id) && kids.length > 0;
+  const leaves = kids.filter((k) => !tree.children.has(k.id));
+  const managers = kids.filter((k) => tree.children.has(k.id));
+  const stack = leaves.length > LEAF_STACK;
+  const columns = stack ? managers : kids;
+  return (
+    <li>
+      <Card node={node} tree={tree} open={open} toggle={toggle} hit={highlight.has(node.id)} onOpen={onOpen} />
+      {open ? (
+        <ul>
+          {stack ? (
+            <li className="hj-org-stack">
+              <div className="hj-org-stack-list">
+                {leaves.map((k) => (
+                  <Card key={k.id} node={k} tree={tree} open={false} toggle={toggle} hit={highlight.has(k.id)} onOpen={onOpen} />
+                ))}
+              </div>
+            </li>
+          ) : null}
+          {columns.map((k) => (
+            <Branch key={k.id} node={k} tree={tree} expanded={expanded} toggle={toggle} highlight={highlight} onOpen={onOpen} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** The chart: drag to move around, zoom with the buttons (or ctrl + wheel), search jumps to the match. */
+function OrgGraph({ tree, expanded, toggle, highlight, onOpen, focusKey }) {
+  const box = useRef(null);
+  const [zoom, setZoom] = useState(1);
+  const drag = useRef(null);
+  const clamp = (z) => Math.min(1.6, Math.max(0.4, Math.round(z * 10) / 10));
+  const centre = () => {
+    const el = box.current;
+    if (el) el.scrollTo({ left: (el.scrollWidth - el.clientWidth) / 2, top: 0, behavior: 'smooth' });
+  };
+  useEffect(() => {
+    centre();
+  }, [tree]);
+  useEffect(() => {
+    if (!focusKey) return;
+    const hit = box.current?.querySelector('.hj-org-card[data-hit]');
+    hit?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+  }, [focusKey]);
+  const down = (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    drag.current = { x: e.clientX, y: e.clientY, left: box.current.scrollLeft, top: box.current.scrollTop };
+    box.current.setPointerCapture(e.pointerId);
+    box.current.dataset.dragging = '';
+  };
+  const move = (e) => {
+    const d = drag.current;
+    if (!d) return;
+    box.current.scrollLeft = d.left - (e.clientX - d.x);
+    box.current.scrollTop = d.top - (e.clientY - d.y);
+  };
+  const up = () => {
+    drag.current = null;
+    if (box.current) delete box.current.dataset.dragging;
+  };
+  const wheel = (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    setZoom((z) => clamp(z - Math.sign(e.deltaY) * 0.1));
+  };
+  useEffect(() => {
+    const el = box.current;
+    el?.addEventListener('wheel', wheel, { passive: false });
+    return () => el?.removeEventListener('wheel', wheel);
+  });
+  return (
+    <Paper withBorder className="hj-org-wrap">
+      <Group gap={4} className="hj-org-zoom">
+        <Tooltip label="Zoom out">
+          <ActionIcon variant="default" onClick={() => setZoom((z) => clamp(z - 0.1))} aria-label="Zoom out">
+            <IconMinus size={16} stroke={1.6} />
+          </ActionIcon>
+        </Tooltip>
+        <Text size="xs" w={40} ta="center" className="num">
+          {Math.round(zoom * 100)}%
+        </Text>
+        <Tooltip label="Zoom in">
+          <ActionIcon variant="default" onClick={() => setZoom((z) => clamp(z + 0.1))} aria-label="Zoom in">
+            <IconPlus size={16} stroke={1.6} />
+          </ActionIcon>
+        </Tooltip>
+        <Tooltip label="Back to the top">
+          <ActionIcon
+            variant="default"
+            onClick={() => {
+              setZoom(1);
+              centre();
+            }}
+            aria-label="Back to the top"
+          >
+            <IconFocusCentered size={16} stroke={1.6} />
+          </ActionIcon>
+        </Tooltip>
+      </Group>
+      <div ref={box} className="hj-org-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <div className="hj-org" style={{ zoom }}>
+          <ul>
+            {tree.roots.map((r) => (
+              <Branch key={r.id} node={r} tree={tree} expanded={expanded} toggle={toggle} highlight={highlight} onOpen={onOpen} />
+            ))}
+          </ul>
+        </div>
+      </div>
+    </Paper>
+  );
+}
+
 /** Who reports to whom, from the current manager of each person. */
 export default function OrgChartPage() {
   const q = useQuery(() => people.orgChart(), []);
@@ -105,6 +273,21 @@ export default function OrgChartPage() {
   const [search, setSearch] = useState('');
   const [debounced] = useDebouncedValue(search, 200);
   const [open, setOpen] = useState(null);
+  const [view, setView] = useState(() => {
+    try {
+      return localStorage.getItem('hj.orgView') || 'chart';
+    } catch {
+      return 'chart';
+    }
+  });
+  const pickView = (v) => {
+    setView(v);
+    try {
+      localStorage.setItem('hj.orgView', v);
+    } catch {
+      /* the choice is just not remembered */
+    }
+  };
 
   // Start with the top two levels open.
   const defaults = useMemo(() => new Set(tree.roots.filter((r) => tree.children.has(r.id)).map((r) => r.id)), [tree]);
@@ -140,28 +323,33 @@ export default function OrgChartPage() {
 
   return (
     <Stack gap="lg">
-      <PageHeader
-        title="Org chart"
-        subtitle="Reporting lines across the company. Select anyone to see their card."
-        actions={
-          <Group gap="xs">
-            <Button variant="default" size="xs" onClick={all}>
-              Expand all
-            </Button>
-            <Button variant="default" size="xs" onClick={() => setExpanded(new Set())}>
-              Collapse all
-            </Button>
-          </Group>
-        }
-      />
-      <TextInput
-        placeholder="Find someone by name or role"
-        leftSection={<IconSearch size={16} stroke={1.6} />}
-        value={search}
-        onChange={(e) => setSearch(e.currentTarget.value)}
-        maw={420}
-        aria-label="Find someone"
-      />
+      <PageHeader title="Org chart" subtitle="Reporting lines across the company. Select anyone to see their card." />
+      <PageToolbar>
+        <TextInput
+          placeholder="Find someone by name or role"
+          leftSection={<IconSearch size={16} stroke={1.6} />}
+          value={search}
+          onChange={(e) => setSearch(e.currentTarget.value)}
+          w={{ base: '100%', sm: 300 }}
+          aria-label="Find someone"
+        />
+        <SegmentedControl
+          value={view}
+          onChange={pickView}
+          data={[
+            { value: 'chart', label: 'Chart' },
+            { value: 'list', label: 'List' },
+          ]}
+        />
+      </PageToolbar>
+      <PageToolbar end gap="xs">
+        <Button variant="default" size="xs" onClick={all}>
+          Expand all
+        </Button>
+        <Button variant="default" size="xs" onClick={() => setExpanded(new Set())}>
+          Collapse all
+        </Button>
+      </PageToolbar>
       {q.loading && !q.data ? (
         <Stack gap="xs">
           {Array.from({ length: 6 }, (_, i) => (
@@ -181,16 +369,38 @@ export default function OrgChartPage() {
           hint="Set each employee's manager on their record and the chart builds itself."
         />
       ) : (
-        <Paper withBorder p="sm">
+        <>
           {debounced.trim() && !highlight.size ? (
-            <Text size="sm" c="dimmed" p="xs">
+            <Text size="sm" c="dimmed">
               Nobody matches “{debounced.trim()}”.
             </Text>
           ) : null}
-          {tree.roots.map((r) => (
-            <NodeRow key={r.id} node={r} tree={tree} depth={0} expanded={shown} toggle={toggle} highlight={highlight} onOpen={setOpen} />
-          ))}
-        </Paper>
+          {view === 'chart' ? (
+            <OrgGraph
+              tree={tree}
+              expanded={shown}
+              toggle={toggle}
+              highlight={highlight}
+              onOpen={setOpen}
+              focusKey={highlight.size ? debounced : ''}
+            />
+          ) : (
+            <Paper withBorder p="sm">
+              {tree.roots.map((r) => (
+                <NodeRow
+                  key={r.id}
+                  node={r}
+                  tree={tree}
+                  depth={0}
+                  expanded={shown}
+                  toggle={toggle}
+                  highlight={highlight}
+                  onOpen={setOpen}
+                />
+              ))}
+            </Paper>
+          )}
+        </>
       )}
       <PersonCardModal id={open} onClose={() => setOpen(null)} />
     </Stack>

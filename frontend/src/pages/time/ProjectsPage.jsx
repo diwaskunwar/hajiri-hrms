@@ -24,6 +24,7 @@ import { fmtMoney } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ProjectDot } from './parts';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const BRAND = '#12773a';
 const SWATCHES = [BRAND, '#0b7285', '#1971c2', '#6741d9', '#c2255c', '#e8590c', '#f08c00', '#495057'];
@@ -480,7 +481,7 @@ export default function ProjectsPage() {
   const projects = useQuery(() => timeApi.projects(true), [view]);
   return (
     <Stack gap="lg">
-      <Group justify="flex-end">
+      <PageToolbar>
         <SegmentedControl
           size="xs"
           value={view}
@@ -491,7 +492,7 @@ export default function ProjectsPage() {
             { value: 'activities', label: 'Activities' },
           ]}
         />
-      </Group>
+      </PageToolbar>
       {view === 'projects' ? <Projects clients={(clients.data?.clients ?? []).filter((c) => !c.archived)} /> : null}
       {view === 'clients' ? <Clients q={clients} /> : null}
       {view === 'activities' ? <Activities projects={projects.data?.projects ?? []} /> : null}

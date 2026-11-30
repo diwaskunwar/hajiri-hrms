@@ -11,6 +11,7 @@ import { SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { DEST_LABEL, money, span, TripBadge, TripDrawer } from './shared';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** Trips of the team (managers) or company (HR): approve trips and advances, then approve settlements. */
 export default function TravelReviewPage() {
@@ -31,25 +32,23 @@ export default function TravelReviewPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Trips are approved by the manager and then HR. After the trip, the traveller settles it with bills; any unspent advance is recovered from salary."
-        actions={
-          <SegmentedControl
-            size="xs"
-            value={filter}
-            onChange={(v) => setFilter(v)}
-            data={[
-              { value: 'pending', label: 'To approve' },
-              { value: 'approved', label: 'Approved' },
-              { value: 'settling', label: 'Settlements' },
-              { value: 'settled', label: 'Settled' },
-              { value: 'all', label: 'All' },
-            ]}
-          />
-        }
-      >
+      <SectionTitle hint="Trips are approved by the manager and then HR. After the trip, the traveller settles it with bills; any unspent advance is recovered from salary.">
         Travel
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={filter}
+          onChange={(v) => setFilter(v)}
+          data={[
+            { value: 'pending', label: 'To approve' },
+            { value: 'approved', label: 'Approved' },
+            { value: 'settling', label: 'Settlements' },
+            { value: 'settled', label: 'Settled' },
+            { value: 'all', label: 'All' },
+          ]}
+        />
+      </PageToolbar>
       {hasRole('hr') ? (
         <StatStrip
           stats={[

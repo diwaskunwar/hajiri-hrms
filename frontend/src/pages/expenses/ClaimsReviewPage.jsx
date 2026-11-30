@@ -1,4 +1,4 @@
-import { Button, Group, SegmentedControl, Stack, Text } from '@mantine/core';
+import { Button, SegmentedControl, Stack, Text } from '@mantine/core';
 import { IconDownload, IconReceiptRefund } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -11,6 +11,7 @@ import { SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ClaimBadge, ClaimDrawer, money, payoutLabel, span } from './shared';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** Claims of the team (managers) or the company (HR): review with receipts, approve less with a reason, see what payroll will pay. */
 export default function ClaimsReviewPage() {
@@ -42,24 +43,22 @@ export default function ClaimsReviewPage() {
             ? 'Every claim in the company. After the manager approves, HR gives the final approval; approved amounts are paid in the next pay run.'
             : 'Claims from your team waiting for you, and what happened to earlier ones.'
         }
-        actions={
-          <Group gap="xs" wrap="wrap">
-            <SegmentedControl
-              size="xs"
-              value={filter}
-              onChange={(v) => setFilter(v)}
-              data={[
-                { value: 'pending', label: 'Waiting' },
-                { value: 'approved', label: 'Approved' },
-                { value: 'paid', label: 'Paid' },
-                { value: 'all', label: 'All' },
-              ]}
-            />
-          </Group>
-        }
       >
         Expense claims
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={filter}
+          onChange={(v) => setFilter(v)}
+          data={[
+            { value: 'pending', label: 'Waiting' },
+            { value: 'approved', label: 'Approved' },
+            { value: 'paid', label: 'Paid' },
+            { value: 'all', label: 'All' },
+          ]}
+        />
+      </PageToolbar>
       {hasRole('hr') ? (
         <StatStrip
           stats={[

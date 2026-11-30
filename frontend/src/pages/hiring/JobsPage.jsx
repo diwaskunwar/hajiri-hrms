@@ -31,6 +31,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { JobForm } from './JobForm';
 import { ICON, JobStatusBadge } from './shared';
+import { PageToolbar } from '../../components/PageToolbar';
 
 function careersUrl(jobId, code) {
   const base = `${window.location.origin}/careers${jobId ? `/${jobId}` : ''}`;
@@ -70,7 +71,10 @@ function WebsiteWebhook({ opened }) {
   const saveSites = async () => {
     setBusy(true);
     try {
-      const list = sites.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+      const list = sites
+        .split(/[\s,]+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
       const r = await hiring.setWebhookOrigins(list);
       setSites(r.webhook.origins.join('\n'));
       toast.ok('Websites saved.');
@@ -111,8 +115,8 @@ function WebsiteWebhook({ opened }) {
           Applications from your website
         </Text>
         <Text size="xs" c="dimmed">
-          Your company website can show the jobs you publish here (for every company of the group) and send each
-          application back. Applications appear under Hiring with the rest.
+          Your company website can show the jobs you publish here (for every company of the group) and send each application back.
+          Applications appear under Hiring with the rest.
         </Text>
       </div>
       {addresses.map((a) => (
@@ -137,8 +141,8 @@ function WebsiteWebhook({ opened }) {
             </ActionIcon>
           </Group>
           <Text size="xs" mt={6}>
-            Give it to your website developer. Keep it on the website's server (not in the page), sent as
-            "Authorization: Bearer" on both addresses.
+            Give it to your website developer. Keep it on the website's server (not in the page), sent as "Authorization: Bearer" on both
+            addresses.
           </Text>
         </Alert>
       ) : null}
@@ -352,17 +356,19 @@ export default function JobsPage() {
           : {})}
       />
       {hr ? <Reports /> : null}
-      <SegmentedControl
-        w="fit-content"
-        value={status}
-        onChange={setStatus}
-        data={[
-          { value: 'all', label: 'All' },
-          { value: 'open', label: 'Open' },
-          { value: 'draft', label: 'Drafts' },
-          { value: 'closed', label: 'Closed' },
-        ]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          w="fit-content"
+          value={status}
+          onChange={setStatus}
+          data={[
+            { value: 'all', label: 'All' },
+            { value: 'open', label: 'Open' },
+            { value: 'draft', label: 'Drafts' },
+            { value: 'closed', label: 'Closed' },
+          ]}
+        />
+      </PageToolbar>
       <DataTable
         rows={q.data?.jobs ?? []}
         rowKey={(j) => j.id}

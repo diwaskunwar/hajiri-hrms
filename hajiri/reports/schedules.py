@@ -1,6 +1,6 @@
 """
-Scheduled reports: a saved report sent automatically every day, every week (on a chosen weekday) or every month (on a
-chosen day, 1 to 28), to chosen people in the company.
+Scheduled reports: a saved report (or a ready-made one, see builtin.py) sent automatically every day, every week (on a chosen weekday) or every month (on a
+chosen day, 1 to 28, or the last day), to chosen people in the company.
 
 Each morning the worker runs the schedules that are due, as the person who set them up (with their access at that
 time: someone who is no longer HR stops their schedules). The result is kept as a CSV file and each recipient gets a
@@ -24,6 +24,8 @@ from hajiri.core.users import company_users
 from hajiri.db.models import ReportSchedule, SavedReport
 from hajiri.notifications.service import notify
 
+from . import builtin as ready
+
 log = logging.getLogger('hajiri.reports')
 F_ = ReportSchedule.Frequency
 WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -38,6 +40,10 @@ def next_date(frequency: str, weekday: int | None, day_of_month: int | None, aft
         while d.isoweekday() % 7 != weekday:
             d += timedelta(days=1)
         return d
+    if day_of_month == 0:                       # the last day of the month
+        while (d + timedelta(days=1)).month == d.month:
+            d += timedelta(days=1)
+        return d
     while d.day != day_of_month:
         d += timedelta(days=1)
     return d
@@ -48,6 +54,8 @@ def describe(frequency: str, weekday: int | None, day_of_month: int | None) -> s
         return 'Every day'
     if frequency == F_.WEEKLY:
         return f'Every {WEEKDAYS[weekday]}'
+    if day_of_month == 0:
+        return 'Every month on the last day'
     return f'Every month on day {day_of_month}'
 
 
@@ -57,15 +65,20 @@ def _need_hr(user: AuthUser) -> str:
     return company_id_of(user)
 
 
+def _name(s: dict) -> str:
+    return ready.label(s['builtin']) if s['builtin'] else s['report_name']
+
+
 def _row(s: dict, names: dict) -> dict:
-    return {'id': str(s['id']), 'reportId': str(s['report_id']), 'report': s['report_name'], 'frequency': s['frequency'],
+    return {'id': str(s['id']), 'reportId': str(s['report_id']) if s['report_id'] else None, 'builtin': s['builtin'],
+            'report': _name(s), 'readyMade': bool(s['builtin']), 'frequency': s['frequency'],
             'weekday': s['weekday'], 'dayOfMonth': s['day_of_month'], 'when': describe(s['frequency'], s['weekday'], s['day_of_month']),
             'recipients': [{'id': str(r), 'name': names.get(str(r), 'Someone')} for r in s['recipients']],
             'nextRunOn': s['next_run_on'].isoformat(), 'lastRunAt': s['last_run_at'].isoformat() if s['last_run_at'] else None,
             'hasFile': bool(s['last_file_id']), 'lastError': s['last_error'], 'active': s['active']}
 
 
-FIELDS = ('id', 'report_id', 'frequency', 'weekday', 'day_of_month', 'recipients', 'next_run_on', 'last_run_at', 'last_file_id',
+FIELDS = ('id', 'report_id', 'builtin', 'frequency', 'weekday', 'day_of_month', 'recipients', 'next_run_on', 'last_run_at', 'last_file_id',
           'last_error', 'active')
 
 
@@ -73,16 +86,22 @@ def list_schedules(user: AuthUser) -> dict:
     cid = _need_hr(user)
     people = company_users(cid)
     names = {str(u['id']): u['name'] for u in people}
-    rows = ReportSchedule.objects.for_company(cid).order_by('report__name').values(*FIELDS, report_name=F('report__name'))
+    rows = ReportSchedule.objects.for_company(cid).order_by('created_at').values(*FIELDS, report_name=F('report__name'))
     reports = SavedReport.objects.for_company(cid)
-    return {'schedules': [_row(s, names) for s in rows],
+    return {'schedules': sorted((_row(s, names) for s in rows), key=lambda r: r['report'].lower()),
             'reports': [{'value': str(r['id']), 'label': r['name']} for r in reports.order_by('name').values('id', 'name')],
+            'readyMade': ready.choices(),
             'people': [{'value': str(u['id']), 'label': u['name']} for u in people]}
 
 
 def save(user: AuthUser, b: dict, schedule_id: str | None = None) -> dict:
     cid = _need_hr(user)
-    if not SavedReport.objects.for_company(cid).filter(pk=b['reportId']).exists():
+    report_id, key = b.get('reportId'), b.get('builtin') or None
+    if bool(report_id) == bool(key):
+        raise BadRequestError('choose one report')
+    if key and key not in ready.BUILTIN:
+        raise NotFoundError('report not found')
+    if report_id and not SavedReport.objects.for_company(cid).filter(pk=report_id).exists():
         raise NotFoundError('report not found')
     allowed = {str(u['id']) for u in company_users(cid)}
     recipients = list(dict.fromkeys(str(r) for r in b['recipients']))
@@ -93,10 +112,10 @@ def save(user: AuthUser, b: dict, schedule_id: str | None = None) -> dict:
     dom = b.get('dayOfMonth') if freq == F_.MONTHLY else None
     if freq == F_.WEEKLY and weekday is None:
         raise BadRequestError('choose the day of the week')
-    if freq == F_.MONTHLY and not dom:
-        raise BadRequestError('choose the day of the month (1 to 28)')
+    if freq == F_.MONTHLY and dom is None:
+        raise BadRequestError('choose the day of the month (1 to 28, or the last day)')
     nxt = next_date(freq, weekday, dom, npt_today() - timedelta(days=1))
-    fields = {'report_id': b['reportId'], 'frequency': freq, 'weekday': weekday, 'day_of_month': dom, 'recipients': recipients,
+    fields = {'report_id': report_id, 'builtin': key, 'frequency': freq, 'weekday': weekday, 'day_of_month': dom, 'recipients': recipients,
               'next_run_on': nxt, 'active': b.get('active', True)}
     with transaction.atomic():
         if schedule_id:
@@ -106,7 +125,7 @@ def save(user: AuthUser, b: dict, schedule_id: str | None = None) -> dict:
         else:
             sid = str(ReportSchedule.objects.create(company_id=cid, created_by_id=user.id, **fields).pk)
         audit('update' if schedule_id else 'create', 'report_schedule', actor_id=user.id, row_id=sid,
-              after={'frequency': freq, 'recipients': len(recipients)})
+              after={'report': key or str(report_id), 'frequency': freq, 'recipients': len(recipients)})
     return list_schedules(user)
 
 
@@ -124,8 +143,9 @@ def sent_to_me(user: AuthUser) -> dict:
     """Reports that are sent to this person and have a copy ready."""
     cid = company_id_of(user)
     rows = (ReportSchedule.objects.for_company(cid).filter(recipients__contains=[user.id], last_file__isnull=False)
-            .order_by('report__name').values('id', 'last_run_at', 'frequency', 'weekday', 'day_of_month', report_name=F('report__name')))
-    return {'reports': [{'id': str(r['id']), 'name': r['report_name'], 'when': describe(r['frequency'], r['weekday'], r['day_of_month']),
+            .order_by('created_at').values('id', 'builtin', 'last_run_at', 'frequency', 'weekday', 'day_of_month',
+                                           report_name=F('report__name')))
+    return {'reports': [{'id': str(r['id']), 'name': _name(r), 'when': describe(r['frequency'], r['weekday'], r['day_of_month']),
                          'lastRunAt': r['last_run_at'].isoformat() if r['last_run_at'] else None} for r in rows]}
 
 
@@ -159,16 +179,20 @@ def run_one(schedule_id: str, today: date | None = None) -> bool:
         actor = _user_in(owner, cid)
         if not actor or str(actor.company_id) != cid:
             raise ForbiddenError('the person who set this up no longer works in this company')
-        res = run_saved(actor, str(s['report_id']), csv=True)
-        data = res.content if hasattr(res, 'content') else str(res).encode()
+        if s['builtin']:
+            data, _ = ready.run_csv(actor, s['builtin'], s['frequency'], today)
+        else:
+            res = run_saved(actor, str(s['report_id']), csv=True)
+            data = res.content if hasattr(res, 'content') else str(res).encode()
+        name = _name(s)
         with transaction.atomic():
-            f = save_file(company_id=cid, purpose='scheduled_report', filename=f"{s['report_name']}-{today.isoformat()}.csv",
+            f = save_file(company_id=cid, purpose='scheduled_report', filename=f"{name}-{today.isoformat()}.csv",
                           file=ParsedFile(mime='text/csv', data=data), uploaded_by=str(owner.pk),
                           attached_to=f"report_schedule:{s['id']}")
             ReportSchedule.objects.for_company(cid).filter(pk=s['id']).update(
                 last_run_at=Now(), last_file_id=f['id'], last_error=None, next_run_on=nxt)
             for uid in s['recipients']:
-                notify(company_id=cid, user_id=str(uid), template='reports.scheduled', title=f"Your report: {s['report_name']}",
+                notify(company_id=cid, user_id=str(uid), template='reports.scheduled', title=f"Your report: {name}",
                        body='The latest copy is ready to download on the Reports page.', payload={'scheduleId': str(s['id'])})
         return True
     except Exception as e:  # noqa: BLE001 - a failing schedule is noted and retried, the others still run

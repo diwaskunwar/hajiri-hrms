@@ -8,6 +8,7 @@ import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateLong, fmtTime, todayNpt } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const ICON = { size: 14, stroke: 1.6 };
 const dirLabel = (d) => (d === 'in' ? 'Clocked in' : d === 'out' ? 'Clocked out' : 'Punch');
@@ -97,34 +98,30 @@ export default function RemoteCheckinsPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Everyone who clocked in from home, with the photo taken at clock-in. Photos are encrypted and deleted automatically after the retention period."
-        actions={
-          <Group gap="xs" wrap="wrap">
-            <SegmentedControl
-              size="xs"
-              value={dir}
-              onChange={(v) => setDir(v)}
-              data={[
-                { value: 'in', label: 'Clock-ins' },
-                { value: 'all', label: 'Ins and outs' },
-              ]}
-            />
-            <SegmentedControl
-              size="xs"
-              value={span}
-              onChange={(v) => setSpan(v)}
-              data={[
-                { value: 'day', label: 'Day' },
-                { value: 'week', label: '7 days' },
-              ]}
-            />
-            <DateField value={date} onChange={setDate} maxDate={todayNpt()} w={190} />
-          </Group>
-        }
-      >
+      <SectionTitle hint="Everyone who clocked in from home, with the photo taken at clock-in. Photos are encrypted and deleted automatically after the retention period.">
         Work from home
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={dir}
+          onChange={(v) => setDir(v)}
+          data={[
+            { value: 'in', label: 'Clock-ins' },
+            { value: 'all', label: 'Ins and outs' },
+          ]}
+        />
+        <SegmentedControl
+          size="xs"
+          value={span}
+          onChange={(v) => setSpan(v)}
+          data={[
+            { value: 'day', label: 'Day' },
+            { value: 'week', label: '7 days' },
+          ]}
+        />
+        <DateField value={date} onChange={setDate} maxDate={todayNpt()} w={190} />
+      </PageToolbar>
       <StatStrip
         stats={[
           { key: 'people', label: 'People from home', value: q.loading && !all.length ? '—' : people },

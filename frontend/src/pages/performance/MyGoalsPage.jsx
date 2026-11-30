@@ -9,6 +9,7 @@ import { SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { GoalCard, GoalDetail, GoalDrawer, ICON } from './parts';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** My goals and the company and department goals they can support. */
 export default function MyGoalsPage() {
@@ -27,43 +28,39 @@ export default function MyGoalsPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Set goals with measurable key results and check in as you go. Your manager sees your goals and updates."
-        actions={
-          <Group gap="xs" wrap="wrap">
-            <SegmentedControl
-              size="xs"
-              value={view}
-              onChange={(v) => setView(v)}
-              data={[
-                { value: 'mine', label: 'My goals' },
-                { value: 'company', label: 'Company goals' },
-              ]}
-            />
-            <SegmentedControl
-              size="xs"
-              value={status}
-              onChange={(v) => setStatus(v)}
-              data={[
-                { value: 'open', label: 'Open' },
-                { value: 'all', label: 'All' },
-              ]}
-            />
-            {view === 'mine' ? (
-              <>
-                <Button size="xs" variant="default" leftSection={<IconBooks {...ICON} />} onClick={() => setLib(true)}>
-                  From KPI library
-                </Button>
-                <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => setCreate(true)}>
-                  New goal
-                </Button>
-              </>
-            ) : null}
-          </Group>
-        }
-      >
+      <SectionTitle hint="Set goals with measurable key results and check in as you go. Your manager sees your goals and updates.">
         Goals
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={view}
+          onChange={(v) => setView(v)}
+          data={[
+            { value: 'mine', label: 'My goals' },
+            { value: 'company', label: 'Company goals' },
+          ]}
+        />
+        <SegmentedControl
+          size="xs"
+          value={status}
+          onChange={(v) => setStatus(v)}
+          data={[
+            { value: 'open', label: 'Open' },
+            { value: 'all', label: 'All' },
+          ]}
+        />
+        {view === 'mine' ? (
+          <>
+            <Button size="xs" variant="default" leftSection={<IconBooks {...ICON} />} onClick={() => setLib(true)}>
+              From KPI library
+            </Button>
+            <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => setCreate(true)}>
+              New goal
+            </Button>
+          </>
+        ) : null}
+      </PageToolbar>
       {view === 'mine' && mine.length ? (
         <StatStrip
           stats={[

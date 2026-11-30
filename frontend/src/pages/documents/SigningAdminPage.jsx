@@ -38,6 +38,7 @@ import { SendWizard } from '../../components/esign/SendWizard';
 import { fmtDate, fmtTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -78,20 +79,21 @@ export default function SigningAdminPage() {
       >
         Documents for signing
       </SectionTitle>
-      <SegmentedControl
-        size="xs"
-        value={status}
-        onChange={setStatus}
-        data={[
-          { value: '', label: 'All' },
-          { value: 'draft', label: 'Drafts' },
-          { value: 'sent', label: 'Out for signing' },
-          { value: 'completed', label: 'Completed' },
-          { value: 'declined', label: 'Declined' },
-          { value: 'voided', label: 'Voided' },
-        ]}
-        style={{ alignSelf: 'flex-start' }}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={status}
+          onChange={setStatus}
+          data={[
+            { value: '', label: 'All' },
+            { value: 'draft', label: 'Drafts' },
+            { value: 'sent', label: 'Out for signing' },
+            { value: 'completed', label: 'Completed' },
+            { value: 'declined', label: 'Declined' },
+            { value: 'voided', label: 'Voided' },
+          ]}
+        />
+      </PageToolbar>
       {q.error ? <Alert color="red">{q.error}</Alert> : null}
       {!q.loading && !list.length ? (
         <EmptyState

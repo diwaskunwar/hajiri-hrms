@@ -12,6 +12,7 @@ import { addDays, fmtDateShort, fmtMoney, minutesToHm, relativeTime, todayNpt } 
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { TimesheetBadge, WeekDays } from './parts';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const weekLabel = (ws) => `${fmtDateShort(ws)} to ${fmtDateShort(addDays(ws, 6))}`;
 
@@ -189,30 +190,24 @@ function TeamWeek({ onOpen }) {
   const submitted = people.filter((p) => p.status === 'submitted' || p.status === 'approved').length;
   return (
     <Stack gap="md">
-      <SectionTitle
-        hint={weekLabel(week)}
-        actions={
-          <Group gap="xs">
-            <ActionIcon variant="default" size="lg" aria-label="Previous week" onClick={() => setWeek(addDays(week, -7))}>
-              <IconChevronLeft size={16} />
-            </ActionIcon>
-            <Button variant="default" size="sm" disabled={week === thisWeek} onClick={() => setWeek(thisWeek)}>
-              This week
-            </Button>
-            <ActionIcon
-              variant="default"
-              size="lg"
-              aria-label="Next week"
-              disabled={week >= thisWeek}
-              onClick={() => setWeek(addDays(week, 7))}
-            >
-              <IconChevronRight size={16} />
-            </ActionIcon>
-          </Group>
-        }
-      >
-        Who has submitted
-      </SectionTitle>
+      <SectionTitle hint={weekLabel(week)}>Who has submitted</SectionTitle>
+      <PageToolbar>
+        <ActionIcon variant="default" size="lg" aria-label="Previous week" onClick={() => setWeek(addDays(week, -7))}>
+          <IconChevronLeft size={16} />
+        </ActionIcon>
+        <Button variant="default" size="sm" disabled={week === thisWeek} onClick={() => setWeek(thisWeek)}>
+          This week
+        </Button>
+        <ActionIcon
+          variant="default"
+          size="lg"
+          aria-label="Next week"
+          disabled={week >= thisWeek}
+          onClick={() => setWeek(addDays(week, 7))}
+        >
+          <IconChevronRight size={16} />
+        </ActionIcon>
+      </PageToolbar>
       <StatStrip
         stats={[
           { key: 'people', label: 'People', value: people.length },
@@ -284,7 +279,7 @@ function History({ onOpen, version }) {
   const q = useQuery(() => timeApi.timesheets(status ? { status } : undefined), [status, version]);
   return (
     <Stack gap="md">
-      <Group justify="flex-end">
+      <PageToolbar>
         <Select
           size="xs"
           w={200}
@@ -299,7 +294,7 @@ function History({ onOpen, version }) {
             { value: 'cancelled', label: 'Withdrawn' },
           ]}
         />
-      </Group>
+      </PageToolbar>
       <DataTable
         rows={q.data?.timesheets ?? []}
         rowKey={(r) => r.id}
@@ -358,7 +353,7 @@ export function HoursReport() {
   const label = groupBy === 'day' ? (r) => fmtDateShort(r.label) : (r) => r.label;
   return (
     <Stack gap="md">
-      <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
+      <PageToolbar>
         <Group gap="sm" align="flex-end" wrap="wrap">
           <DateField label="From" value={from} onChange={setFrom} maxDate={to ?? todayNpt()} w={180} />
           <DateField label="To" value={to} onChange={setTo} maxDate={todayNpt()} w={180} />
@@ -392,7 +387,7 @@ export function HoursReport() {
             All entries CSV
           </Button>
         </Group>
-      </Group>
+      </PageToolbar>
       <StatStrip
         stats={[
           { key: 'hours', label: 'Hours', value: q.data ? q.data.totals.hours.toFixed(2) : '—' },
@@ -494,22 +489,22 @@ export default function TimesheetsReviewPage() {
             ? "Everyone's project time, compared with their attendance."
             : "Your team's project time, compared with their attendance."
         }
-        actions={
-          <SegmentedControl
-            size="xs"
-            value={view}
-            onChange={(v) => setView(v)}
-            data={[
-              { value: 'approve', label: 'To approve' },
-              { value: 'week', label: 'This week' },
-              { value: 'history', label: 'History' },
-              { value: 'report', label: 'Hours report' },
-            ]}
-          />
-        }
       >
         Timesheets
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={view}
+          onChange={(v) => setView(v)}
+          data={[
+            { value: 'approve', label: 'To approve' },
+            { value: 'week', label: 'This week' },
+            { value: 'history', label: 'History' },
+            { value: 'report', label: 'Hours report' },
+          ]}
+        />
+      </PageToolbar>
       {view === 'approve' ? <ToApprove onOpen={setOpen} version={version} /> : null}
       {view === 'week' ? <TeamWeek onOpen={setOpen} /> : null}
       {view === 'history' ? <History onOpen={setOpen} version={version} /> : null}

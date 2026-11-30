@@ -24,6 +24,7 @@ import { fmtDateShort, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { fmtDateTime, RatingPicker } from './parts';
+import { PageToolbar } from '../../components/PageToolbar';
 
 export const ENROLL_STATUS = {
   pending_approval: { label: 'Awaiting approval', color: 'yellow' },
@@ -69,22 +70,20 @@ export default function MyLearningPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Courses you are enrolled in, assessments to take and your certificates. Request a course from the catalogue; your manager approves it."
-        actions={
-          <SegmentedControl
-            size="xs"
-            value={view}
-            onChange={(v) => setView(v)}
-            data={[
-              { value: 'mine', label: 'My learning' },
-              { value: 'catalogue', label: 'Catalogue' },
-            ]}
-          />
-        }
-      >
+      <SectionTitle hint="Courses you are enrolled in, assessments to take and your certificates. Request a course from the catalogue; your manager approves it.">
         Learning
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={view}
+          onChange={(v) => setView(v)}
+          data={[
+            { value: 'mine', label: 'My learning' },
+            { value: 'catalogue', label: 'Catalogue' },
+          ]}
+        />
+      </PageToolbar>
       {view === 'mine' ? (
         !mine.loading && rows.length === 0 ? (
           <EmptyState

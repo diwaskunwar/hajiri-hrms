@@ -13,11 +13,14 @@ import {
   Textarea,
   Timeline,
 } from '@mantine/core';
-import { IconCheck, IconChecks, IconCircleCheck, IconX } from '@tabler/icons-react';
-import { Fragment, useState } from 'react';
+import { IconCheck, IconChecks, IconCircleCheck, IconInbox, IconX } from '@tabler/icons-react';
+import { Fragment, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { workflow as wfApi } from '../../api';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StuckApprovals } from '../../components/StuckApprovals';
+import { Section } from '../../components/Section';
+import { PageToolbar } from '../../components/PageToolbar';
 import { useAuth } from '../../auth/AuthProvider';
 import { EmptyState } from '../../components/EmptyState';
 import { DelegateApprovals } from '../../components/DelegateApprovals';
@@ -374,10 +377,54 @@ export default function ApprovalsPage() {
   const [reject, setReject] = useState(null);
   const [reason, setReason] = useState('');
   const [detail, setDetail] = useState(null);
+  const [ver, setVer] = useState(0);
+  // `item` is the row (inbox or "waiting too long"); the detail adds the chain and history.
+  const openDetail = async (item) => {
+    try {
+      setDetail({ item, ...(await wfApi.detail(item.instanceId)) });
+    } catch (e) {
+      toast.err(e);
+    }
+  };
   const [busy, setBusy] = useState(null);
   const [confirmBulk, setConfirmBulk] = useState(false);
   const [kind, setKind] = useState('all');
   const items = q.data?.items ?? [];
+  // A notification links here with ?open=<request>: show that request's details at once.
+  const [params, setParams] = useSearchParams();
+  const openId = params.get('open');
+  useEffect(() => {
+    if (!openId || !q.data) return;
+    const found = items.find((i) => i.instanceId === openId);
+    setParams(
+      (p) => {
+        p.delete('open');
+        return p;
+      },
+      { replace: true },
+    );
+    if (found) {
+      void openDetail(found);
+      return;
+    }
+    // Not waiting on me any more (decided, moved) or HR looking in: show it read-only from its own record.
+    wfApi
+      .detail(openId)
+      .then((d) =>
+        setDetail({
+          item: {
+            instanceId: openId,
+            objectType: d.instance.object_type,
+            summary: d.summary,
+            employee: d.instance.employee ?? null,
+            canDecide: false,
+          },
+          ...d,
+        }),
+      )
+      .catch((e) => toast.err(e, 'That request could not be opened'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, q.data]);
   const kinds = [...new Set(items.map((i) => i.objectType))];
   const shown = kind === 'all' ? items : items.filter((i) => i.objectType === kind);
 
@@ -386,6 +433,8 @@ export default function ApprovalsPage() {
     try {
       await wfApi.approve(it.instanceId);
       toast.ok('Approved.');
+      setDetail(null);
+      setVer((v) => v + 1);
       await q.reload();
     } catch (e) {
       toast.err(e);
@@ -401,6 +450,8 @@ export default function ApprovalsPage() {
       toast.ok('Rejected.');
       setReject(null);
       setReason('');
+      setDetail(null);
+      setVer((v) => v + 1);
       await q.reload();
     } catch (e) {
       toast.err(e);
@@ -448,17 +499,25 @@ export default function ApprovalsPage() {
         }
       />
 
-      {hasRole('hr') ? <StuckApprovals /> : null}
-
       {kinds.length > 1 ? (
-        <SegmentedControl
-          value={kind}
-          onChange={setKind}
-          style={{ alignSelf: 'flex-start' }}
-          data={[
-            { value: 'all', label: `All (${items.length})` },
-            ...kinds.map((k) => ({ value: k, label: `${TYPE_LABEL[k] ?? k} (${items.filter((i) => i.objectType === k).length})` })),
-          ]}
+        <PageToolbar>
+          <SegmentedControl
+            value={kind}
+            onChange={setKind}
+            data={[
+              { value: 'all', label: `All (${items.length})` },
+              ...kinds.map((k) => ({ value: k, label: `${TYPE_LABEL[k] ?? k} (${items.filter((i) => i.objectType === k).length})` })),
+            ]}
+          />
+        </PageToolbar>
+      ) : null}
+
+      {hasRole('hr') ? (
+        <StuckApprovals
+          key={`${ver}:${items.length}`}
+          onChanged={() => void q.reload()}
+          onDetails={(it) => void openDetail(it)}
+          renderSummary={(it) => (it.summary && Object.keys(it.summary).length ? <Summary item={it} /> : null)}
         />
       ) : null}
 
@@ -480,83 +539,74 @@ export default function ApprovalsPage() {
         />
       ) : null}
 
-      {shown.length ? (
-        <Paper withBorder style={{ overflow: 'hidden' }}>
-          {shown.map((it, idx) => {
-            const name = it.employee?.nameEn ?? 'Unknown employee';
-            return (
-              <Fragment key={it.instanceId}>
-                {idx > 0 ? <Divider color="var(--hj-line-soft)" /> : null}
-                <Group px="md" py="sm" gap="md" wrap="wrap" align="flex-start">
-                  <Avatar radius="xl" size={36} color="brand" variant="light">
-                    {initials(name)}
-                  </Avatar>
-                  <Stack gap={3} style={{ flex: 1, minWidth: 220 }}>
-                    <Group gap={8} wrap="wrap">
-                      <Text size="sm" fw={500}>
-                        {name}
-                      </Text>
-                      {it.employee ? (
-                        <Text size="xs" c="dimmed">
-                          {it.employee.empCode}
+      {items.length ? (
+        <Section id="approvals.list" title="Waiting for your decision" icon={<IconInbox size={18} stroke={1.6} />} count={shown.length}>
+          <div className="hj-section-rows">
+            {shown.map((it, idx) => {
+              const name = it.employee?.nameEn ?? 'Unknown employee';
+              return (
+                <Fragment key={it.instanceId}>
+                  {idx > 0 ? <Divider color="var(--hj-line-soft)" /> : null}
+                  <Group px="md" py="sm" gap="md" wrap="wrap" align="flex-start">
+                    <Avatar radius="xl" size={36} color="brand" variant="light">
+                      {initials(name)}
+                    </Avatar>
+                    <Stack gap={3} style={{ flex: 1, minWidth: 220 }}>
+                      <Group gap={8} wrap="wrap">
+                        <Text size="sm" fw={500}>
+                          {name}
                         </Text>
-                      ) : null}
-                      {it.summary?.kind === 'wfh' ? (
-                        <Badge variant="light" color="blue" size="sm">
-                          Work from home
-                        </Badge>
-                      ) : (
-                        <Badge variant="light" color={TYPE_COLOR[it.objectType] ?? 'gray'} size="sm">
-                          {TYPE_LABEL[it.objectType] ?? it.objectType}
-                        </Badge>
-                      )}
-                    </Group>
-                    <Summary item={it} />
-                  </Stack>
-                  <Stack gap={8} align="flex-end" style={{ marginLeft: 'auto' }}>
-                    <Text size="xs" c="dimmed" ta="right" title={new Date(it.createdAt).toLocaleString('en-GB')}>
-                      {relativeTime(it.createdAt)}
-                      {it.totalSteps > 1 ? `, step ${it.step + 1} of ${it.totalSteps}` : ''}
-                    </Text>
-                    <Group gap={6} wrap="nowrap">
-                      <Button
-                        variant="subtle"
-                        color="gray"
-                        size="xs"
-                        onClick={async () => {
-                          try {
-                            setDetail(await wfApi.detail(it.instanceId));
-                          } catch (e) {
-                            toast.err(e);
-                          }
-                        }}
-                      >
-                        Details
-                      </Button>
-                      <Button
-                        variant="default"
-                        size="xs"
-                        leftSection={<IconX size={14} stroke={1.8} />}
-                        disabled={busy === it.instanceId}
-                        onClick={() => setReject(it)}
-                      >
-                        Reject
-                      </Button>
-                      <Button
-                        size="xs"
-                        leftSection={<IconCheck size={14} stroke={1.8} />}
-                        loading={busy === it.instanceId}
-                        onClick={() => approve(it)}
-                      >
-                        Approve
-                      </Button>
-                    </Group>
-                  </Stack>
-                </Group>
-              </Fragment>
-            );
-          })}
-        </Paper>
+                        {it.employee ? (
+                          <Text size="xs" c="dimmed">
+                            {it.employee.empCode}
+                          </Text>
+                        ) : null}
+                        {it.summary?.kind === 'wfh' ? (
+                          <Badge variant="light" color="blue" size="sm">
+                            Work from home
+                          </Badge>
+                        ) : (
+                          <Badge variant="light" color={TYPE_COLOR[it.objectType] ?? 'gray'} size="sm">
+                            {TYPE_LABEL[it.objectType] ?? it.objectType}
+                          </Badge>
+                        )}
+                      </Group>
+                      <Summary item={it} />
+                    </Stack>
+                    <Stack gap={8} align="flex-end" style={{ marginLeft: 'auto' }}>
+                      <Text size="xs" c="dimmed" ta="right" title={new Date(it.createdAt).toLocaleString('en-GB')}>
+                        {relativeTime(it.createdAt)}
+                        {it.totalSteps > 1 ? `, step ${it.step + 1} of ${it.totalSteps}` : ''}
+                      </Text>
+                      <Group gap={6} wrap="nowrap">
+                        <Button variant="subtle" color="gray" size="xs" onClick={() => void openDetail(it)}>
+                          Details
+                        </Button>
+                        <Button
+                          variant="default"
+                          size="xs"
+                          leftSection={<IconX size={14} stroke={1.8} />}
+                          disabled={busy === it.instanceId}
+                          onClick={() => setReject(it)}
+                        >
+                          Reject
+                        </Button>
+                        <Button
+                          size="xs"
+                          leftSection={<IconCheck size={14} stroke={1.8} />}
+                          loading={busy === it.instanceId}
+                          onClick={() => approve(it)}
+                        >
+                          Approve
+                        </Button>
+                      </Group>
+                    </Stack>
+                  </Group>
+                </Fragment>
+              );
+            })}
+          </div>
+        </Section>
       ) : null}
 
       <Modal opened={!!reject} onClose={() => setReject(null)} title="Reject request" centered>
@@ -603,42 +653,134 @@ export default function ApprovalsPage() {
         onConfirm={bulk}
       />
 
-      <Modal opened={!!detail} onClose={() => setDetail(null)} title="Approval history" centered>
+      <Modal opened={!!detail} onClose={() => setDetail(null)} title="Request details" size="lg" centered>
         {detail ? (
-          <Stack>
-            <Group gap="xs">
-              <Text size="sm" c="dimmed">
-                Approval chain:
-              </Text>
-              <Text size="sm">{detail.instance.steps.map((s) => s.role).join(', then ')}</Text>
-            </Group>
-            <Group gap="xs">
-              <Text size="sm" c="dimmed">
-                State:
-              </Text>
-              <Text size="sm">{detail.instance.state.charAt(0).toUpperCase() + detail.instance.state.slice(1)}</Text>
-            </Group>
-            <Timeline bulletSize={16} lineWidth={2} active={detail.actions.length} mt="xs">
-              <Timeline.Item title="Submitted">
-                <Text size="xs" c="dimmed">
-                  {fmtDateShort(detail.instance.created_at)} at {fmtTime(detail.instance.created_at)}
-                </Text>
-              </Timeline.Item>
-              {detail.actions.map((a, i) => (
-                <Timeline.Item key={i} title={`${a.decision.charAt(0).toUpperCase() + a.decision.slice(1)} by ${a.actor_name}`}>
-                  <Text size="xs" c="dimmed">
-                    {fmtDateShort(a.acted_at)} at {fmtTime(a.acted_at)}
-                  </Text>
-                  {a.reason ? <Text size="xs">“{a.reason}”</Text> : null}
-                  <Text size="xs" c="dimmed" ff="monospace">
-                    Signature {a.signature.slice(0, 16)}…
-                  </Text>
-                </Timeline.Item>
-              ))}
-            </Timeline>
-          </Stack>
+          <RequestDetail
+            detail={detail}
+            busy={busy}
+            onApprove={approve}
+            onReject={(it) => {
+              setDetail(null);
+              setReject(it);
+            }}
+          />
         ) : null}
       </Modal>
+    </Stack>
+  );
+}
+
+const STATE_LABEL = { pending: 'Waiting for a decision', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
+
+/** Everything about one request before deciding: who, what they asked, the approval chain, history, then the decision. */
+function RequestDetail({ detail, busy, onApprove, onReject }) {
+  const it = detail.item;
+  const inst = detail.instance;
+  const name = it.employee?.nameEn || 'Unknown employee';
+  const summary = it.summary && Object.keys(it.summary).length ? it.summary : detail.summary;
+  const decidable = inst.state === 'pending' && it.canDecide !== false;
+  return (
+    <Stack gap="md">
+      <Group gap="sm" wrap="nowrap">
+        <Avatar radius="xl" size={40} color="brand" variant="light">
+          {initials(name)}
+        </Avatar>
+        <div style={{ minWidth: 0 }}>
+          <Group gap={8}>
+            <Text fw={700}>{name}</Text>
+            {it.employee?.empCode ? (
+              <Text size="xs" c="dimmed">
+                {it.employee.empCode}
+              </Text>
+            ) : null}
+            <Badge variant="light" color={TYPE_COLOR[it.objectType] ?? 'gray'} size="sm">
+              {TYPE_LABEL[it.objectType] ?? it.objectType.replace(/_/g, ' ')}
+            </Badge>
+          </Group>
+          <Text size="xs" c="dimmed">
+            Asked {fmtDateShort(inst.created_at)} at {fmtTime(inst.created_at)} ({relativeTime(inst.created_at)})
+          </Text>
+        </div>
+      </Group>
+
+      <Paper withBorder p="sm" radius="md">
+        <Text size="xs" c="dimmed" fw={600} mb={4}>
+          What they asked for
+        </Text>
+        {summary ? (
+          <Summary item={{ ...it, summary }} />
+        ) : (
+          <Text size="sm" c="dimmed">
+            No details were given.
+          </Text>
+        )}
+      </Paper>
+
+      <Group gap="xl" wrap="wrap">
+        <div>
+          <Text size="xs" c="dimmed" fw={600}>
+            Status
+          </Text>
+          <Text size="sm">{STATE_LABEL[inst.state] ?? inst.state}</Text>
+        </div>
+        <div>
+          <Text size="xs" c="dimmed" fw={600}>
+            Approval steps
+          </Text>
+          <Text size="sm">
+            {inst.steps.map((s, i) => `${i + 1}. ${s.label ?? s.role}`).join('  ·  ')}
+            {inst.steps.length > 1 ? ` (now step ${Number(inst.current_step) + 1})` : ''}
+          </Text>
+        </div>
+        {it.waitingOn?.length ? (
+          <div>
+            <Text size="xs" c="dimmed" fw={600}>
+              Waiting on
+            </Text>
+            <Text size="sm">{it.waitingOn.join(', ')}</Text>
+          </div>
+        ) : null}
+      </Group>
+
+      <div>
+        <Text size="xs" c="dimmed" fw={600} mb={6}>
+          History
+        </Text>
+        <Timeline bulletSize={16} lineWidth={2} active={detail.actions.length}>
+          <Timeline.Item title="Submitted">
+            <Text size="xs" c="dimmed">
+              {fmtDateShort(inst.created_at)} at {fmtTime(inst.created_at)}
+            </Text>
+          </Timeline.Item>
+          {detail.actions.map((a, i) => (
+            <Timeline.Item key={i} title={`${a.decision.charAt(0).toUpperCase() + a.decision.slice(1)} by ${a.actor_name}`}>
+              <Text size="xs" c="dimmed">
+                {fmtDateShort(a.acted_at)} at {fmtTime(a.acted_at)}
+              </Text>
+              {a.reason ? <Text size="xs">“{a.reason}”</Text> : null}
+              <Text size="xs" c="dimmed" ff="monospace">
+                Signature {a.signature.slice(0, 16)}…
+              </Text>
+            </Timeline.Item>
+          ))}
+        </Timeline>
+      </div>
+
+      {decidable ? (
+        <Group justify="flex-end" gap="xs" pt="xs" style={{ borderTop: '1px solid var(--hj-line-soft)' }}>
+          <Button
+            variant="default"
+            leftSection={<IconX size={16} stroke={1.6} />}
+            disabled={busy === it.instanceId}
+            onClick={() => onReject(it)}
+          >
+            Reject
+          </Button>
+          <Button leftSection={<IconCheck size={16} stroke={1.8} />} loading={busy === it.instanceId} onClick={() => onApprove(it)}>
+            Approve
+          </Button>
+        </Group>
+      ) : null}
     </Stack>
   );
 }

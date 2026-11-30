@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { jobs, money } from '../../api/jobs';
 import { SectionTitle } from '../../components/PageHeader';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const POSITION = {
   below: { label: 'Below band', color: 'orange' },
@@ -22,18 +23,19 @@ export default function PayBandsPage() {
         Pay positioning
       </SectionTitle>
       {q.error ? <Alert color="red">{q.error}</Alert> : null}
-      <SegmentedControl
-        size="xs"
-        style={{ alignSelf: 'flex-start' }}
-        value={show}
-        onChange={setShow}
-        data={[
-          { value: 'all', label: `Everyone${s ? ` (${s.people})` : ''}` },
-          { value: 'below', label: `Below band${s ? ` (${s.below})` : ''}` },
-          { value: 'above', label: `Above band${s ? ` (${s.above})` : ''}` },
-          { value: 'none', label: `No band${s ? ` (${s.noBand})` : ''}` },
-        ]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={show}
+          onChange={setShow}
+          data={[
+            { value: 'all', label: `Everyone${s ? ` (${s.people})` : ''}` },
+            { value: 'below', label: `Below band${s ? ` (${s.below})` : ''}` },
+            { value: 'above', label: `Above band${s ? ` (${s.above})` : ''}` },
+            { value: 'none', label: `No band${s ? ` (${s.noBand})` : ''}` },
+          ]}
+        />
+      </PageToolbar>
       <Paper withBorder radius="md">
         <ScrollArea>
           <Table verticalSpacing="xs" miw={760}>

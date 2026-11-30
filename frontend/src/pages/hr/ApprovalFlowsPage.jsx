@@ -30,6 +30,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { fmtMoney } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -551,16 +552,17 @@ export default function ApprovalFlowsPage() {
         title="Who approves"
         subtitle="Requests go to the line manager unless you set otherwise. Set a chain per request type, add flows for parts of the company, and check that every chain reaches someone."
       />
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        style={{ alignSelf: 'flex-start' }}
-        data={[
-          { value: 'flows', label: 'Flows' },
-          { value: 'groups', label: `User groups (${cfg.data?.groups.length ?? 0})` },
-          { value: 'check', label: 'Check & preview' },
-        ]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          data={[
+            { value: 'flows', label: 'Flows' },
+            { value: 'groups', label: `User groups (${cfg.data?.groups.length ?? 0})` },
+            { value: 'check', label: 'Check & preview' },
+          ]}
+        />
+      </PageToolbar>
       {cfg.error ? <EmptyState title="Could not load approval flows" hint={String(cfg.error)} /> : null}
 
       {tab === 'flows' ? (

@@ -29,15 +29,18 @@ import { SectionTitle } from '../../components/PageHeader';
 import { todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** Paying labour suppliers and individual contractors: bills with VAT and TDS, two-person approval, payment. */
 export default function ContractorsPage() {
   return (
     <Tabs defaultValue="payments" keepMounted={false}>
-      <Tabs.List mb="md">
-        <Tabs.Tab value="payments">Bills and payments</Tabs.Tab>
-        <Tabs.Tab value="directory">Contractors</Tabs.Tab>
-      </Tabs.List>
+      <PageToolbar>
+        <Tabs.List>
+          <Tabs.Tab value="payments">Bills and payments</Tabs.Tab>
+          <Tabs.Tab value="directory">Contractors</Tabs.Tab>
+        </Tabs.List>
+      </PageToolbar>
       <Tabs.Panel value="payments">
         <Payments />
       </Tabs.Panel>
@@ -95,13 +98,14 @@ function Payments() {
           <Tile label="TDS this month" value={money(s.tdsThisMonth)} />
         </SimpleGrid>
       ) : null}
-      <SegmentedControl
-        size="xs"
-        style={{ alignSelf: 'flex-start' }}
-        value={status}
-        onChange={setStatus}
-        data={[{ value: '', label: 'All' }, ...Object.entries(PAYMENT_STATUS).map(([value, v]) => ({ value, label: v.label }))]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={status}
+          onChange={setStatus}
+          data={[{ value: '', label: 'All' }, ...Object.entries(PAYMENT_STATUS).map(([value, v]) => ({ value, label: v.label }))]}
+        />
+      </PageToolbar>
       {q.error ? <Alert color="red">{q.error}</Alert> : null}
       {!q.loading && !(Array.isArray(q.data) ? q.data : (q.data?.payments ?? [])).length ? (
         <EmptyState title="No bills yet" hint="Add a contractor under the Contractors tab, then enter their bill." />

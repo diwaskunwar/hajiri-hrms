@@ -10,6 +10,7 @@ import { SectionTitle } from '../../components/PageHeader';
 import { addDays, bsMonthLabel, fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const list = (dates) => dates.map(fmtDateShort).join(', ');
 const dayCount = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -66,25 +67,21 @@ export default function AttendanceIssuesPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Fix these before payroll: a missing punch is paid as worked, an absence with no leave or time request is unpaid, and waiting requests do not count until approved."
-        actions={
-          <Group gap="xs" align="flex-end">
-            <SegmentedControl
-              size="xs"
-              value={mode}
-              onChange={(v) => setMode(v)}
-              data={[
-                { value: 'month', label: 'Month' },
-                { value: 'recent', label: 'Last 14 days' },
-              ]}
-            />
-            {mode === 'month' ? <BsMonthPicker value={month} onChange={setMonth} /> : null}
-          </Group>
-        }
-      >
+      <SectionTitle hint="Fix these before payroll: a missing punch is paid as worked, an absence with no leave or time request is unpaid, and waiting requests do not count until approved.">
         Attendance issues{mode === 'month' ? `, ${bsMonthLabel(month.year, month.month)}` : ''}
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={mode}
+          onChange={(v) => setMode(v)}
+          data={[
+            { value: 'month', label: 'Month' },
+            { value: 'recent', label: 'Last 14 days' },
+          ]}
+        />
+        {mode === 'month' ? <BsMonthPicker value={month} onChange={setMonth} /> : null}
+      </PageToolbar>
       <StatStrip
         stats={[
           { key: 'people', label: 'People with issues', value: s?.employees ?? 0 },

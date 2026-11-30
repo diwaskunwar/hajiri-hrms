@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Group, Modal, MultiSelect, NumberInput, Paper, Select, Stack, Switch, Table, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, Modal, MultiSelect, Paper, Select, Stack, Switch, Table, Text } from '@mantine/core';
 import { IconDownload, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -35,9 +35,9 @@ export default function ScheduledReportsPage() {
   return (
     <Stack gap="md">
       <SectionTitle
-        hint="Pick a saved report and who should get it. Every day, week or month they get a notification with the latest copy to download."
+        hint="Pick a ready-made report or one you built, how often, and who gets it. Each time they get a notification with the latest copy to download."
         actions={
-          <Button size="xs" leftSection={<IconPlus size={14} />} disabled={!d?.reports.length} onClick={() => setEdit({})}>
+          <Button size="xs" leftSection={<IconPlus size={14} />} disabled={!d} onClick={() => setEdit({})}>
             Send a report regularly
           </Button>
         }
@@ -45,13 +45,11 @@ export default function ScheduledReportsPage() {
         Scheduled reports
       </SectionTitle>
       {q.error ? <Alert color="red">{q.error}</Alert> : null}
-      {d && !d.reports.length ? (
-        <Alert variant="light">
-          First save a report in <Link to="/reports/builder">Build a report</Link>, then come back to send it regularly.
-        </Alert>
-      ) : null}
       {d && !d.schedules.length ? (
-        <EmptyState title="Nothing scheduled yet" hint="For example: the headcount list to the managing director on the 1st of each month." />
+        <EmptyState
+          title="Nothing scheduled yet"
+          hint="For example: daily attendance to branch managers every morning, or headcount to the managing director on the last day of each month."
+        />
       ) : null}
       {d?.schedules.length ? (
         <Paper withBorder radius="md">
@@ -72,6 +70,11 @@ export default function ScheduledReportsPage() {
                     <Text size="sm" fw={500} style={{ cursor: 'pointer' }} onClick={() => setEdit(s)}>
                       {s.report}
                     </Text>
+                    {s.readyMade ? (
+                      <Badge size="xs" color="blue" variant="light" mr={4}>
+                        ready-made
+                      </Badge>
+                    ) : null}
                     {!s.active ? (
                       <Badge size="xs" color="gray" variant="light">
                         paused
@@ -102,7 +105,13 @@ export default function ScheduledReportsPage() {
                         variant="light"
                         leftSection={<IconSend size={12} />}
                         loading={busy === `r${s.id}`}
-                        onClick={() => act(`r${s.id}`, () => insightsApi.runSchedule(s.id), (r) => (r.sent ? 'Sent now.' : 'Could not send. See the note.'))}
+                        onClick={() =>
+                          act(
+                            `r${s.id}`,
+                            () => insightsApi.runSchedule(s.id),
+                            (r) => (r.sent ? 'Sent now.' : 'Could not send. See the note.'),
+                          )
+                        }
                       >
                         Send now
                       </Button>
@@ -149,21 +158,45 @@ export default function ScheduledReportsPage() {
   );
 }
 
+const DAYS = [
+  ...Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: ordinal(i + 1) })),
+  { value: '0', label: 'Last day of the month' },
+];
+
+function ordinal(n) {
+  const s = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th';
+  return `${n}${s}`;
+}
+
+// What each copy of a ready-made report covers, by how often it is sent (matches hajiri/reports/builtin.py).
+const COVERS = { daily: 'yesterday', weekly: 'the last 7 days', monthly: 'the last 30 days' };
+
 function ScheduleModal({ row, d, onClose, onSaved }) {
+  const ready = d.readyMade ?? [];
+  const first = row.builtin ? `ready:${row.builtin}` : row.reportId ? `saved:${row.reportId}` : ready[0] ? `ready:${ready[0].value}` : null;
   const [f, setF] = useState({
-    reportId: row.reportId ?? d.reports[0]?.value ?? null,
-    frequency: row.frequency ?? 'monthly',
+    report: first,
+    frequency: row.frequency ?? 'daily',
     weekday: row.weekday != null ? String(row.weekday) : '0',
-    dayOfMonth: row.dayOfMonth ?? 1,
+    dayOfMonth: row.dayOfMonth != null ? String(row.dayOfMonth) : '1',
     recipients: (row.recipients ?? []).map((r) => r.id),
     active: row.active ?? true,
   });
   const [busy, setBusy] = useState(false);
+  const groups = [...new Set(ready.map((r) => r.group))].map((g) => ({
+    group: `Ready-made: ${g}`,
+    items: ready.filter((r) => r.group === g).map((r) => ({ value: `ready:${r.value}`, label: r.label })),
+  }));
+  if (d.reports.length)
+    groups.push({ group: 'Reports you built', items: d.reports.map((r) => ({ value: `saved:${r.value}`, label: r.label })) });
+  const isReady = f.report?.startsWith('ready:');
   const save = async () => {
     setBusy(true);
     try {
+      const [kind, id] = [f.report.slice(0, 6), f.report.slice(6)];
       const body = {
-        reportId: f.reportId,
+        reportId: kind === 'saved:' ? id : null,
+        builtin: kind === 'ready:' ? id : null,
         frequency: f.frequency,
         weekday: f.frequency === 'weekly' ? Number(f.weekday) : null,
         dayOfMonth: f.frequency === 'monthly' ? Number(f.dayOfMonth) : null,
@@ -181,7 +214,20 @@ function ScheduleModal({ row, d, onClose, onSaved }) {
   return (
     <Modal opened onClose={onClose} title={row.id ? 'Change schedule' : 'Send a report regularly'} centered>
       <Stack>
-        <Select label="Report" data={d.reports} value={f.reportId} onChange={(v) => setF({ ...f, reportId: v })} allowDeselect={false} />
+        <Select
+          label="Report"
+          searchable
+          data={groups}
+          value={f.report}
+          onChange={(v) => setF({ ...f, report: v })}
+          allowDeselect={false}
+          nothingFoundMessage="No report matches"
+          description={
+            <>
+              Need something else? <Link to="/reports/builder">Build a report</Link>, save it, and it shows here.
+            </>
+          }
+        />
         <Select
           label="How often"
           allowDeselect={false}
@@ -194,18 +240,33 @@ function ScheduleModal({ row, d, onClose, onSaved }) {
           ]}
         />
         {f.frequency === 'weekly' ? (
-          <Select label="On" data={WEEKDAYS} value={f.weekday} onChange={(v) => setF({ ...f, weekday: v })} allowDeselect={false} />
+          <Select
+            label="On"
+            description="Saturday sends it at the weekend."
+            data={WEEKDAYS}
+            value={f.weekday}
+            onChange={(v) => setF({ ...f, weekday: v })}
+            allowDeselect={false}
+          />
         ) : null}
         {f.frequency === 'monthly' ? (
-          <NumberInput label="On day" description="1 to 28 (so it runs every month)" min={1} max={28} value={f.dayOfMonth} onChange={(v) => setF({ ...f, dayOfMonth: v })} />
+          <Select label="On" data={DAYS} value={f.dayOfMonth} onChange={(v) => setF({ ...f, dayOfMonth: v })} allowDeselect={false} />
+        ) : null}
+        {isReady ? (
+          <Text size="xs" c="dimmed">
+            Sent early in the morning. Reports over a period cover {COVERS[f.frequency]}; daily attendance covers yesterday; the monthly
+            register covers the current Nepali month.
+          </Text>
         ) : null}
         <MultiSelect label="Send to" searchable data={d.people} value={f.recipients} onChange={(v) => setF({ ...f, recipients: v })} />
-        {row.id ? <Switch label="On (turn off to pause)" checked={f.active} onChange={(e) => setF({ ...f, active: e.currentTarget.checked })} /> : null}
+        {row.id ? (
+          <Switch label="On (turn off to pause)" checked={f.active} onChange={(e) => setF({ ...f, active: e.currentTarget.checked })} />
+        ) : null}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={save} loading={busy} disabled={!f.reportId || !f.recipients.length}>
+          <Button onClick={save} loading={busy} disabled={!f.report || !f.recipients.length}>
             Save
           </Button>
         </Group>

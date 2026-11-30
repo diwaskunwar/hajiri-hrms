@@ -2,6 +2,7 @@ import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
 import { IconChevronLeft } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
 import { useEmbedded } from './embedded';
+import { heroSlotRef, PageToolbar } from './PageToolbar';
 
 /**
  * The page's header band: title, one line of context and the page's actions on a theme gradient, with the hub's tabs
@@ -10,23 +11,22 @@ import { useEmbedded } from './embedded';
 export function PageHeader({ title, subtitle, actions, back, children }) {
   const embedded = useEmbedded();
   if (embedded) {
-    // Inside a hub tab: the hub already shows the title; keep the tab's description and actions on one row.
+    // Inside a hub tab: the hub's board shows the title; the tab's description stays here and its buttons go up into
+    // the board (PageToolbar), so they stay in view while the page scrolls.
     if (!subtitle && !actions) return null;
     return (
-      <Group justify="space-between" align="center" wrap="wrap" gap="md" mb="lg">
+      <>
         {subtitle ? (
-          <Text c="dimmed" size="sm" maw={680}>
+          <Text c="dimmed" size="sm" maw={680} mb="lg">
             {subtitle}
           </Text>
-        ) : (
-          <span />
-        )}
-        {actions ? (
-          <Group gap="xs" wrap="wrap">
-            {actions}
-          </Group>
         ) : null}
-      </Group>
+        {actions ? (
+          <PageToolbar end gap="xs">
+            {actions}
+          </PageToolbar>
+        ) : null}
+      </>
     );
   }
   return (
@@ -46,7 +46,7 @@ export function PageHeader({ title, subtitle, actions, back, children }) {
         </Anchor>
       ) : null}
       <Group justify="space-between" align="center" wrap="wrap" gap="md">
-        <Stack gap={4} style={{ minWidth: 0 }}>
+        <Stack gap={4} className="hj-hero-head" style={{ minWidth: 0 }}>
           <Title order={1} className="hj-hero-title" fz={{ base: 22, sm: 28 }}>
             {title}
           </Title>
@@ -63,6 +63,7 @@ export function PageHeader({ title, subtitle, actions, back, children }) {
         ) : null}
       </Group>
       {children ? <div className="hj-hero-tabs">{children}</div> : null}
+      <div className="hj-hero-tools" ref={heroSlotRef} />
     </header>
   );
 }

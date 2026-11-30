@@ -76,3 +76,44 @@ def test_scheduled_report_runs_and_notifies(client, iw):
     ReportSchedule.objects.update(next_run_on=npt_today())
     assert run_due() == {'due': 1, 'sent': 1}
     assert _api(client, 'get', '/reports/schedules', iw['emp']).status_code == 403
+
+
+def test_ready_made_reports_can_be_scheduled(client, iw):
+    from hajiri.reports.builtin import BUILTIN, query_for
+    listing = _api(client, 'get', '/reports/schedules', iw['hr']).json()
+    assert {o['value'] for o in listing['readyMade']} == set(BUILTIN)
+    to = [str(iw['hr'].user_id)]
+    assert _api(client, 'post', '/reports/schedules', iw['hr'], {'builtin': 'attendance:nope', 'frequency': 'daily',
+                                                                'recipients': to}).status_code == 404
+    assert _api(client, 'post', '/reports/schedules', iw['hr'], {'frequency': 'daily', 'recipients': to}).status_code == 400
+    # Every ready-made report runs and leaves a file (the dates are filled in from the rhythm).
+    for key in BUILTIN:
+        r = _api(client, 'post', '/reports/schedules', iw['hr'], {'builtin': key, 'frequency': 'weekly', 'weekday': 1,
+                                                                 'recipients': to + [str(iw['emp'].user_id)]})
+        assert r.status_code == 201, (key, r.content)
+        s = next(x for x in r.json()['schedules'] if x['builtin'] == key)
+        assert s['readyMade'] and s['report'] == BUILTIN[key][0] and s['reportId'] is None
+        run = _api(client, 'post', f"/reports/schedules/{s['id']}/run", iw['hr']).json()
+        row = next(x for x in run['schedules'] if x['id'] == s['id'])
+        assert run['sent'] is True and row['hasFile'] and row['lastError'] is None, (key, row)
+    daily = next(x for x in run['schedules'] if x['builtin'] == 'attendance:daily')
+    f = _api(client, 'get', f"/reports/schedules/{daily['id']}/file", iw['emp'])
+    assert f.status_code == 200 and f.content
+    mine = _api(client, 'get', '/reports/schedules/mine', iw['emp']).json()['reports']
+    assert any(m['name'] == 'Daily attendance' for m in mine)
+    # Dates follow the rhythm.
+    from datetime import date
+    assert query_for('attendance:ot', 'weekly', date(2026, 11, 30)) == {'from': '2026-11-23', 'to': '2026-11-29'}
+    assert query_for('attendance:daily', 'monthly', date(2026, 11, 30)) == {'date': '2026-11-29'}
+
+
+def test_monthly_schedule_on_the_last_day(client, iw):
+    from datetime import date
+    from hajiri.reports.schedules import describe, next_date
+    assert next_date('monthly', None, 0, date(2026, 2, 10)) == date(2026, 2, 28)
+    assert next_date('monthly', None, 0, date(2026, 2, 28)) == date(2026, 3, 31)
+    assert describe('monthly', None, 0) == 'Every month on the last day'
+    r = _api(client, 'post', '/reports/schedules', iw['hr'], {'builtin': 'people:statistics', 'frequency': 'monthly', 'dayOfMonth': 0,
+                                                             'recipients': [str(iw['hr'].user_id)]})
+    assert r.status_code == 201, r.content
+    assert r.json()['schedules'][0]['when'] == 'Every month on the last day'

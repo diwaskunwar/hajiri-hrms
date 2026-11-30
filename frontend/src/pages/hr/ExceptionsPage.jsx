@@ -9,6 +9,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { addDays, fmtDateLong, minutesToHm, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const FLAG_LABEL = {
   AutoClockOut: 'Auto clock-out',
@@ -75,7 +76,7 @@ export default function ExceptionsPage() {
           </Group>
         }
       />
-      <Group justify="space-between" wrap="wrap" gap="sm">
+      <PageToolbar>
         <SegmentedControl
           value={filter}
           onChange={setFilter}
@@ -92,7 +93,7 @@ export default function ExceptionsPage() {
             Pick both dates to load exceptions.
           </Text>
         ) : null}
-      </Group>
+      </PageToolbar>
       <DataTable
         rows={rows}
         rowKey={(r) => r.id}

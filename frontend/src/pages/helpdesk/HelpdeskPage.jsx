@@ -24,6 +24,7 @@ import { fmtDateShort, fmtTime, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { TicketBadges, TicketThread } from './TicketThread';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -70,7 +71,7 @@ function Queue() {
           ]}
         />
       ) : null}
-      <Group gap="sm" wrap="wrap">
+      <PageToolbar>
         <SegmentedControl
           value={status}
           onChange={setStatus}
@@ -108,7 +109,7 @@ function Queue() {
           w={230}
         />
         <Switch label="Past due only" checked={overdue} onChange={(e) => setOverdue(e.currentTarget.checked)} />
-      </Group>
+      </PageToolbar>
       <DataTable
         rows={q.data?.tickets ?? []}
         rowKey={(t) => t.id}
@@ -376,15 +377,16 @@ export default function HelpdeskPage() {
   return (
     <Stack gap="md">
       <PageHeader title="Help desk" subtitle="Questions and requests from employees, with due times by priority." />
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        style={{ alignSelf: 'flex-start' }}
-        data={[
-          { value: 'queue', label: 'Tickets' },
-          { value: 'setup', label: 'Topics & response times' },
-        ]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          data={[
+            { value: 'queue', label: 'Tickets' },
+            { value: 'setup', label: 'Topics & response times' },
+          ]}
+        />
+      </PageToolbar>
       {tab === 'queue' ? <Queue /> : <Setup />}
     </Stack>
   );

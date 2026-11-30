@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-DECISION_STATES = ('applied', 'pending', 'submitted', 'escalated', 'reminder')
 
 
 def _is(roles: Iterable[str], *wanted: str) -> bool:
@@ -27,8 +26,9 @@ def link_for(template: str, payload: dict | None, roles: Iterable[str] = ()) -> 
     state = t.rsplit('.', 1)[-1]
     hr = _is(roles, 'hr')
 
-    if t in ('workflow.sla', 'workflow.escalation') or state in ('applied', 'escalated'):
-        return '/approvals'
+    # Something waiting for a decision (a request, its reminder or escalation): straight to that request on Approvals.
+    if t in ('workflow.sla', 'workflow.escalation') or (state in ('pending', 'applied', 'escalated') and head != 'hiring'):
+        return f"/approvals?open={p['instanceId']}" if p.get('instanceId') else '/approvals'
     if head == 'clock':
         return '/'
     if head == 'tasks':
@@ -82,7 +82,9 @@ def link_for(template: str, payload: dict | None, roles: Iterable[str] = ()) -> 
             return '/me/profile'
         return '/employees/onboarding' if hr and t != 'lifecycle.buddy' else '/'
     if head in ('hiring', 'job_offer'):
-        return '/hiring/pipeline'
+        if p.get('jobId') and p.get('applicationId'):
+            return f"/hiring/pipeline?job={p['jobId']}&candidate={p['applicationId']}"
+        return f"/hiring/pipeline?job={p['jobId']}" if p.get('jobId') else '/hiring/pipeline'
     if head == 'job_requisition':
         return '/hiring/requisitions'
     if head in ('expense_claim', 'expense'):

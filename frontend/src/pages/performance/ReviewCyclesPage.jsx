@@ -32,6 +32,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ICON, PHASE_LABEL, PhaseBadge, ratingLabel } from './parts';
 import { ReviewForm } from './ReviewForm';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const NEXT = {
   self_review: 'Open manager reviews',
@@ -51,15 +52,16 @@ export default function ReviewCyclesPage() {
   return (
     <Stack gap="lg">
       {hr ? (
-        <SegmentedControl
-          value={view}
-          onChange={(v) => setView(v)}
-          data={[
-            { value: 'cycles', label: 'Review cycles' },
-            { value: 'competencies', label: 'Competencies' },
-          ]}
-          style={{ alignSelf: 'flex-start' }}
-        />
+        <PageToolbar>
+          <SegmentedControl
+            value={view}
+            onChange={(v) => setView(v)}
+            data={[
+              { value: 'cycles', label: 'Review cycles' },
+              { value: 'competencies', label: 'Competencies' },
+            ]}
+          />
+        </PageToolbar>
       ) : null}
       {view === 'cycles' ? <CycleList hr={hr} onOpen={setCycleId} /> : <Competencies />}
     </Stack>

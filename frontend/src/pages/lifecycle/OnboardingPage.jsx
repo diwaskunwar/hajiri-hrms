@@ -14,6 +14,7 @@ import {
   TagsInput,
 } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
+import { PageToolbar } from '../../components/PageToolbar';
 import { useEffect, useState } from 'react';
 import { lifecycle } from '../../api/lifecycle';
 import { DateField } from '../../components/BsDatePicker';
@@ -98,7 +99,7 @@ function Joiners() {
           ]}
         />
       ) : null}
-      <Group justify="space-between" wrap="wrap">
+      <PageToolbar>
         <SegmentedControl
           value={show}
           onChange={(v) => setShow(v)}
@@ -110,7 +111,7 @@ function Joiners() {
         <Button leftSection={<IconPlus {...ICON} />} onClick={() => setStart({ employeeId: null, templateId: null, anchorDate: null })}>
           Start onboarding
         </Button>
-      </Group>
+      </PageToolbar>
       <DataTable
         rows={rows}
         rowKey={(r) => r.id}
@@ -405,18 +406,20 @@ export default function OnboardingPage() {
         title="Onboarding"
         subtitle="Getting new joiners ready: checklists for HR, managers and the joiner, probation reviews and the equipment they receive."
       />
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        style={{ alignSelf: 'flex-start', maxWidth: '100%', overflowX: 'auto' }}
-        data={[
-          { value: 'joiners', label: 'Joiners' },
-          { value: 'probation', label: 'Probation' },
-          { value: 'templates', label: 'Checklists' },
-          { value: 'assets', label: 'Assets' },
-          { value: 'settings', label: 'Settings' },
-        ]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          style={{ maxWidth: '100%', overflowX: 'auto' }}
+          data={[
+            { value: 'joiners', label: 'Joiners' },
+            { value: 'probation', label: 'Probation' },
+            { value: 'templates', label: 'Checklists' },
+            { value: 'assets', label: 'Assets' },
+            { value: 'settings', label: 'Settings' },
+          ]}
+        />
+      </PageToolbar>
       {tab === 'joiners' ? <Joiners /> : null}
       {tab === 'probation' ? <ProbationPanel /> : null}
       {tab === 'templates' ? <TemplatesPanel kind="onboarding" /> : null}

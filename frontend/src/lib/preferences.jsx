@@ -1,4 +1,4 @@
-import { MantineProvider, useMantineColorScheme } from '@mantine/core';
+import { localStorageColorSchemeManager, MantineProvider, useMantineColorScheme } from '@mantine/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { preferencesApi } from '../api/preferences';
 import { useAuth } from '../auth/AuthProvider';
@@ -12,7 +12,14 @@ import { buildTheme } from '../theme';
  * the sign-in page. Changes apply at once and are saved shortly after (several quick changes make one save).
  */
 const KEY = 'hj-prefs';
-export const DEFAULT_APPEARANCE = { theme: 'sage', scheme: 'light', density: 'comfortable', textSize: 'normal', motion: 'full', glass: true };
+export const DEFAULT_APPEARANCE = {
+  theme: 'sage',
+  scheme: 'light',
+  density: 'comfortable',
+  textSize: 'normal',
+  motion: 'full',
+  glass: true,
+};
 export const DEFAULT_NAV = { hidden: [], pinned: [], sectionOrder: [] };
 
 const Ctx = createContext({
@@ -61,11 +68,25 @@ function applyToDocument(a) {
 
 function SchemeSync({ scheme }) {
   const { setColorScheme } = useMantineColorScheme();
+  // Mantine hands out a new setColorScheme each time the scheme changes; keying the effect on it made this re-apply
+  // after every change (and fight any other writer). Only a change of the person's own choice applies here.
+  const setRef = useRef(setColorScheme);
+  setRef.current = setColorScheme;
   useEffect(() => {
-    setColorScheme(scheme);
-  }, [scheme, setColorScheme]);
+    setRef.current(scheme);
+  }, [scheme]);
   return null;
 }
+
+/*
+ * Light/dark follows the person's preference only. Mantine's default manager also copies the choice between open tabs
+ * (the browser's storage event); two tabs with different choices then switched each other back and forth endlessly.
+ * This one remembers the value on this device but never listens to other tabs.
+ */
+const colorSchemeManager = (() => {
+  const base = localStorageColorSchemeManager({ key: 'hj-color-scheme' });
+  return { ...base, subscribe: () => undefined, unsubscribe: () => undefined };
+})();
 
 export function PreferencesProvider({ children }) {
   const { user } = useAuth();
@@ -133,7 +154,7 @@ export function PreferencesProvider({ children }) {
 
   return (
     <Ctx.Provider value={value}>
-      <MantineProvider theme={mantineTheme} defaultColorScheme={state.appearance.scheme}>
+      <MantineProvider theme={mantineTheme} defaultColorScheme={state.appearance.scheme} colorSchemeManager={colorSchemeManager}>
         <SchemeSync scheme={state.appearance.scheme} />
         {children}
       </MantineProvider>

@@ -6,6 +6,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const STATUS = {
   draft: { label: 'Ready to export', color: 'blue' },
@@ -89,18 +90,19 @@ export default function JournalsPage() {
           {pending} locked pay run, salary payment or contractor bill item{pending > 1 ? 's have' : ' has'} no voucher yet.
         </Alert>
       ) : null}
-      <SegmentedControl
-        size="xs"
-        value={status}
-        onChange={setStatus}
-        style={{ alignSelf: 'flex-start' }}
-        data={[
-          { value: '', label: 'All' },
-          { value: 'draft', label: 'Ready to export' },
-          { value: 'exported', label: 'Exported' },
-          { value: 'void', label: 'Voided' },
-        ]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={status}
+          onChange={setStatus}
+          data={[
+            { value: '', label: 'All' },
+            { value: 'draft', label: 'Ready to export' },
+            { value: 'exported', label: 'Exported' },
+            { value: 'void', label: 'Voided' },
+          ]}
+        />
+      </PageToolbar>
       {q.error ? <Alert color="red">{q.error}</Alert> : null}
       {!q.loading && !entries.length ? (
         <EmptyState title="No vouchers yet" hint="Lock a pay run, then generate vouchers here." />

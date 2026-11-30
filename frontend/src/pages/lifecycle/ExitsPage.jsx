@@ -35,6 +35,7 @@ import { useQuery } from '../../lib/useQuery';
 import { TaskRow } from './CaseDrawer';
 import { progressCell } from './OnboardingPage';
 import { TemplatesPanel } from './TemplatesPanel';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const ICON = { size: 16, stroke: 1.6 };
 const STATUS = {
@@ -485,7 +486,7 @@ function ExitsList() {
           ]}
         />
       ) : null}
-      <Group justify="space-between" wrap="wrap">
+      <PageToolbar>
         <SegmentedControl
           value={status}
           onChange={setStatus}
@@ -501,7 +502,7 @@ function ExitsList() {
         >
           Record an exit
         </Button>
-      </Group>
+      </PageToolbar>
       <DataTable
         rows={rows}
         rowKey={(r) => r.id}
@@ -635,16 +636,17 @@ export default function ExitsPage() {
         title="Exits"
         subtitle="Resignations and other exits: approval, notice, clearance by each department, the exit interview and the final settlement."
       />
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        style={{ alignSelf: 'flex-start' }}
-        data={[
-          { value: 'exits', label: 'Exits' },
-          { value: 'templates', label: 'Clearance checklists' },
-          { value: 'questions', label: 'Interview questions' },
-        ]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          data={[
+            { value: 'exits', label: 'Exits' },
+            { value: 'templates', label: 'Clearance checklists' },
+            { value: 'questions', label: 'Interview questions' },
+          ]}
+        />
+      </PageToolbar>
       {tab === 'exits' ? <ExitsList /> : null}
       {tab === 'templates' ? <TemplatesPanel kind="offboarding" /> : null}
       {tab === 'questions' ? <QuestionsEditor /> : null}

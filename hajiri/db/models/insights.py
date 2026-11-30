@@ -24,7 +24,7 @@ class DashboardLayout(models.Model):
 
 
 class ReportSchedule(models.Model):
-    """A saved report sent automatically: every day, every week (on a weekday) or every month (on a day)."""
+    """A saved or ready-made report sent automatically: every day, every week (on a weekday) or every month (on a day)."""
     class Frequency(models.TextChoices):
         DAILY = 'daily', 'Every day'
         WEEKLY = 'weekly', 'Every week'
@@ -32,10 +32,11 @@ class ReportSchedule(models.Model):
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='report_schedules')
-    report = models.ForeignKey('hajiri.SavedReport', models.DO_NOTHING, related_name='schedules')
+    report = models.ForeignKey('hajiri.SavedReport', models.DO_NOTHING, related_name='schedules', blank=True, null=True)
+    builtin = models.TextField(blank=True, null=True)               # a ready-made report ('attendance:daily'), or report
     frequency = models.TextField(choices=Frequency)
     weekday = models.SmallIntegerField(blank=True, null=True)       # 0 Sunday .. 6 Saturday
-    day_of_month = models.SmallIntegerField(blank=True, null=True)  # 1..28
+    day_of_month = models.SmallIntegerField(blank=True, null=True)  # 1..28, 0 = the last day
     recipients = ArrayField(models.UUIDField(), db_default=[])
     next_run_on = models.DateField()
     last_run_at = models.DateTimeField(blank=True, null=True)

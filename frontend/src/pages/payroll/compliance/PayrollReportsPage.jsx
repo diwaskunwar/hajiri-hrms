@@ -24,6 +24,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { bsMonthLabel, fmtMoney, safeAdToBs, todayNpt } from '../../../lib/format';
 import { toast } from '../../../lib/toast';
 import { useQuery } from '../../../lib/useQuery';
+import { PageToolbar } from '../../../components/PageToolbar';
 
 const ICON = { size: 16, stroke: 1.6 };
 const MONEY_KEYS =
@@ -300,20 +301,22 @@ export default function PayrollReportsPage() {
         title="Payroll reports"
         subtitle="Monthly deposits, changes between months, leave liability and the annual tax picture. Figures come from locked pay runs only."
       />
-      <ScrollArea type="auto" offsetScrollbars>
-        <SegmentedControl
-          value={kind}
-          onChange={(v) => setKind(v)}
-          data={[
-            { value: 'tax', label: 'Tax deposit' },
-            { value: 'funds', label: 'Retirement funds' },
-            { value: 'variance', label: 'Pay variance' },
-            { value: 'liability', label: 'Leave liability' },
-            { value: 'annual', label: 'Annual tax' },
-            { value: 'certs', label: 'Certificates' },
-          ]}
-        />
-      </ScrollArea>
+      <PageToolbar>
+        <ScrollArea type="auto" offsetScrollbars>
+          <SegmentedControl
+            value={kind}
+            onChange={(v) => setKind(v)}
+            data={[
+              { value: 'tax', label: 'Tax deposit' },
+              { value: 'funds', label: 'Retirement funds' },
+              { value: 'variance', label: 'Pay variance' },
+              { value: 'liability', label: 'Leave liability' },
+              { value: 'annual', label: 'Annual tax' },
+              { value: 'certs', label: 'Certificates' },
+            ]}
+          />
+        </ScrollArea>
+      </PageToolbar>
       {kind === 'tax' || kind === 'funds' ? <MonthReport key={kind} kind={kind} /> : null}
       {kind === 'variance' ? <VarianceReport /> : null}
       {kind === 'liability' ? <LiabilityReport /> : null}

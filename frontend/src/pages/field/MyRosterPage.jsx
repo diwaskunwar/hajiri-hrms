@@ -9,6 +9,7 @@ import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateLong, fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const SWAP_STATUS = {
   awaiting_colleague: { label: 'Waiting for colleague', color: 'yellow' },
@@ -74,35 +75,31 @@ export default function MyRosterPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Your shifts for the coming days. Swap a shift with a colleague; your manager approves it."
-        actions={
-          <Group gap="xs">
-            <SegmentedControl
-              size="xs"
-              value={weeks}
-              onChange={setWeeks}
-              data={[
-                { value: '1', label: '1 week' },
-                { value: '2', label: '2 weeks' },
-                { value: '4', label: '4 weeks' },
-              ]}
-            />
-            <Button
-              size="xs"
-              leftSection={<IconArrowsExchange size={14} />}
-              onClick={() => {
-                setDate(addDays(todayNpt(), 1));
-                setOpen(true);
-              }}
-            >
-              Swap a shift
-            </Button>
-          </Group>
-        }
-      >
+      <SectionTitle hint="Your shifts for the coming days. Swap a shift with a colleague; your manager approves it.">
         My roster
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={weeks}
+          onChange={setWeeks}
+          data={[
+            { value: '1', label: '1 week' },
+            { value: '2', label: '2 weeks' },
+            { value: '4', label: '4 weeks' },
+          ]}
+        />
+        <Button
+          size="xs"
+          leftSection={<IconArrowsExchange size={14} />}
+          onClick={() => {
+            setDate(addDays(todayNpt(), 1));
+            setOpen(true);
+          }}
+        >
+          Swap a shift
+        </Button>
+      </PageToolbar>
 
       {incoming.length ? (
         <Paper withBorder p="md">

@@ -106,10 +106,11 @@ def _schedule_body(data) -> dict:
     from hajiri.people.serializers import StrictSerializer as Strict
 
     class ScheduleIn(Strict):
-        reportId = s.UUIDField()
+        reportId = s.UUIDField(required=False, allow_null=True)       # a saved report, or
+        builtin = s.CharField(required=False, allow_null=True, max_length=60)   # a ready-made one ('attendance:daily')
         frequency = s.ChoiceField(('daily', 'weekly', 'monthly'))
         weekday = s.IntegerField(min_value=0, max_value=6, required=False, allow_null=True)
-        dayOfMonth = s.IntegerField(min_value=1, max_value=28, required=False, allow_null=True)
+        dayOfMonth = s.IntegerField(min_value=0, max_value=28, required=False, allow_null=True)   # 0 = last day
         recipients = s.ListField(child=s.UUIDField(), min_length=1, max_length=50)
         active = s.BooleanField(required=False, default=True)
     return plain(validate(ScheduleIn, data))

@@ -9,6 +9,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { PersonAvatar } from '../../components/people/PersonAvatar';
 import { PersonCardModal } from '../../components/people/PersonCardModal';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 function PersonTile({ p, onOpen }) {
   return (
@@ -78,7 +79,7 @@ export default function PeopleDirectoryPage() {
       ) : (
         <Skeleton h={88} />
       )}
-      <Group gap="sm" wrap="wrap">
+      <PageToolbar>
         <TextInput
           placeholder="Search by name, role, team or skill"
           leftSection={<IconSearch size={16} stroke={1.6} />}
@@ -106,7 +107,7 @@ export default function PeopleDirectoryPage() {
           aria-label="Branch"
           data={(structure.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
         />
-      </Group>
+      </PageToolbar>
       {list.loading && !list.data ? (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }}>
           {Array.from({ length: 8 }, (_, i) => (

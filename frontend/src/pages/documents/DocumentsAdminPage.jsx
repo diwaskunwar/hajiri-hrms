@@ -37,6 +37,7 @@ import { ExpiryText } from './EmployeeDocuments';
 import { IssueLetterDrawer, LetterFrame, LetterTable, RequestList } from './Letters';
 import { LetterRichEditor } from '../../components/esign/LetterRichEditor';
 import { LetterWorkspace } from '../../components/esign/LetterWorkspace';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const ICON = { size: 16, stroke: 1.6 };
 // ---------------------------------------------------------------- to review
@@ -268,7 +269,7 @@ function LettersSection() {
   const [issuing, setIssuing] = useState(false);
   return (
     <Stack gap="md">
-      <Group justify="space-between" wrap="wrap">
+      <PageToolbar>
         <TextInput
           leftSection={<IconSearch {...ICON} />}
           placeholder="Search by reference, employee or letter"
@@ -279,7 +280,7 @@ function LettersSection() {
         <Button leftSection={<IconFilePlus {...ICON} />} onClick={() => setIssuing(true)}>
           Issue a letter
         </Button>
-      </Group>
+      </PageToolbar>
       <LetterTable
         letters={q.data?.letters ?? []}
         loading={q.loading}
@@ -338,9 +339,8 @@ function SignatoryCard() {
         Letterhead and signature
       </Text>
       <Text size="xs" c="dimmed" mb="sm">
-        The letterhead (logo, name, address, PAN) comes from Settings, Company & rules and is part of each letter, so you can change
-        it in the letter editor. References read like {f.refPrefix || 'HR'}/2083/0001
-        and restart every BS year.
+        The letterhead (logo, name, address, PAN) comes from Settings, Company & rules and is part of each letter, so you can change it in
+        the letter editor. References read like {f.refPrefix || 'HR'}/2083/0001 and restart every BS year.
       </Text>
       <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="sm">
         <TextInput
@@ -412,8 +412,6 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
       clearTimeout(t);
     };
   }, [emp, form.subject, form.body]);
-
-
 
   const save = async () => {
     setBusy(true);
@@ -522,16 +520,16 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
       }
       footer={
         <>
-        <Button variant="default" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          loading={busy}
-          disabled={!form.name.trim() || !form.subject.trim() || !form.body.trim() || (!form.id && !/^[a-z0-9_]{2,40}$/.test(form.code))}
-          onClick={save}
-        >
-          Save template
-        </Button>
+          <Button variant="default" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            loading={busy}
+            disabled={!form.name.trim() || !form.subject.trim() || !form.body.trim() || (!form.id && !/^[a-z0-9_]{2,40}$/.test(form.code))}
+            onClick={save}
+          >
+            Save template
+          </Button>
         </>
       }
     />
@@ -625,16 +623,15 @@ function TemplatesSection() {
         ]}
       />
       {form ? (
-          <TemplateEditor
-            form={form}
-            setForm={setForm}
-            onClose={() => setForm(null)}
-            onSaved={() => {
-              void q.reload();
-            }}
-          />
-        ) : null}
-
+        <TemplateEditor
+          form={form}
+          setForm={setForm}
+          onClose={() => setForm(null)}
+          onSaved={() => {
+            void q.reload();
+          }}
+        />
+      ) : null}
     </Stack>
   );
 }
@@ -700,7 +697,7 @@ function PoliciesSection() {
 
   return (
     <Stack gap="md">
-      <Group justify="space-between" wrap="wrap">
+      <PageToolbar>
         <Switch label="Show archived" checked={showArchived} onChange={(e) => setShowArchived(e.currentTarget.checked)} />
         <Button
           leftSection={<IconPlus {...ICON} />}
@@ -708,7 +705,7 @@ function PoliciesSection() {
         >
           Publish a policy
         </Button>
-      </Group>
+      </PageToolbar>
       <DataTable
         rows={q.data?.policies ?? []}
         rowKey={(p) => p.id}
@@ -1118,19 +1115,21 @@ export default function DocumentsAdminPage() {
           </Button>
         }
       />
-      <ScrollArea type="never">
-        <SegmentedControl
-          value={section}
-          onChange={(v) => setSection(v)}
-          data={[
-            { value: 'review', label: 'To review' },
-            { value: 'letters', label: 'Letters' },
-            { value: 'templates', label: 'Templates' },
-            { value: 'policies', label: 'Policies' },
-            { value: 'categories', label: 'Document types' },
-          ]}
-        />
-      </ScrollArea>
+      <PageToolbar>
+        <ScrollArea type="never">
+          <SegmentedControl
+            value={section}
+            onChange={(v) => setSection(v)}
+            data={[
+              { value: 'review', label: 'To review' },
+              { value: 'letters', label: 'Letters' },
+              { value: 'templates', label: 'Templates' },
+              { value: 'policies', label: 'Policies' },
+              { value: 'categories', label: 'Document types' },
+            ]}
+          />
+        </ScrollArea>
+      </PageToolbar>
       {views[section]}
     </Stack>
   );

@@ -28,6 +28,7 @@ import { fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { GoalCard, GoalDetail, GoalDrawer, GoalProgress, ICON } from './parts';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** Managers follow their team's goals and keep a journal; HR also sets company goals and the KPI library. */
 export default function TeamGoalsPage() {
@@ -48,7 +49,9 @@ export default function TeamGoalsPage() {
   ];
   return (
     <Stack gap="lg">
-      <SegmentedControl value={view} onChange={(v) => setView(v)} data={views} style={{ alignSelf: 'flex-start' }} />
+      <PageToolbar>
+        <SegmentedControl value={view} onChange={(v) => setView(v)} data={views} />
+      </PageToolbar>
       {view === 'team' ? <TeamGoals team={team} hr={hr} /> : null}
       {view === 'company' ? <CompanyGoals hr={hr} /> : null}
       {view === 'kpis' && hr ? <KpiLibrary /> : null}
@@ -74,26 +77,24 @@ function TeamGoals({ team, hr }) {
     <Stack gap="md">
       <SectionTitle
         hint={hr ? 'Every individual goal in the company.' : 'Goals of the people who report to you, directly or through their managers.'}
-        actions={
-          <Group gap="xs">
-            <Select
-              size="xs"
-              w={220}
-              placeholder="Everyone"
-              clearable
-              searchable
-              value={person}
-              onChange={setPerson}
-              data={team.map((t) => ({ value: t.id, label: t.name_en }))}
-            />
-            <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => setCreate(true)}>
-              Set a goal
-            </Button>
-          </Group>
-        }
       >
         Team goals
       </SectionTitle>
+      <PageToolbar>
+        <Select
+          size="xs"
+          w={220}
+          placeholder="Everyone"
+          clearable
+          searchable
+          value={person}
+          onChange={setPerson}
+          data={team.map((t) => ({ value: t.id, label: t.name_en }))}
+        />
+        <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => setCreate(true)}>
+          Set a goal
+        </Button>
+      </PageToolbar>
       {withoutGoals.length && !person && !q.loading ? (
         <Text size="sm" c="orange.7">
           No active goals:{' '}
@@ -427,22 +428,20 @@ function Journal({ team }) {
   };
   return (
     <Stack gap="md">
-      <SectionTitle
-        hint="Private, dated notes about what happened during the year, so reviews rest on evidence and not memory. Only you and HR see your notes."
-        actions={
-          <Select
-            size="xs"
-            w={240}
-            placeholder="Choose a person"
-            searchable
-            value={person}
-            onChange={setPerson}
-            data={team.map((t) => ({ value: t.id, label: t.name_en }))}
-          />
-        }
-      >
+      <SectionTitle hint="Private, dated notes about what happened during the year, so reviews rest on evidence and not memory. Only you and HR see your notes.">
         Manager's journal
       </SectionTitle>
+      <PageToolbar>
+        <Select
+          size="xs"
+          w={240}
+          placeholder="Choose a person"
+          searchable
+          value={person}
+          onChange={setPerson}
+          data={team.map((t) => ({ value: t.id, label: t.name_en }))}
+        />
+      </PageToolbar>
       {!person ? (
         <EmptyState icon={<IconNotebook size={20} stroke={1.6} />} title="Choose someone from your team" hint="Their journal opens here." />
       ) : (
@@ -518,22 +517,20 @@ function TeamFeedback({ team }) {
   const q = useQuery(() => (person ? perfApi.feedback('about', person) : Promise.resolve({ feedback: [] })), [person]);
   return (
     <Stack gap="md">
-      <SectionTitle
-        hint="All feedback colleagues gave a person, including notes shared with you only."
-        actions={
-          <Select
-            size="xs"
-            w={240}
-            placeholder="Choose a person"
-            searchable
-            value={person}
-            onChange={setPerson}
-            data={team.map((t) => ({ value: t.id, label: t.name_en }))}
-          />
-        }
-      >
+      <SectionTitle hint="All feedback colleagues gave a person, including notes shared with you only.">
         Feedback about your team
       </SectionTitle>
+      <PageToolbar>
+        <Select
+          size="xs"
+          w={240}
+          placeholder="Choose a person"
+          searchable
+          value={person}
+          onChange={setPerson}
+          data={team.map((t) => ({ value: t.id, label: t.name_en }))}
+        />
+      </PageToolbar>
       {!person ? (
         <EmptyState title="Choose someone from your team" />
       ) : (q.data?.feedback ?? []).length === 0 ? (

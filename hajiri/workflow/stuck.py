@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from django.db import transaction
-from django.db.models import DateTimeField, ExpressionWrapper
+from django.db.models import DateTimeField, ExpressionWrapper, F
 from django.db.models.functions import Now
 from rest_framework import serializers
 
@@ -41,11 +41,14 @@ def stuck(user: AuthUser, hours: float = 48) -> dict:
     cutoff = ExpressionWrapper(Now() - timedelta(hours=max(1.0, float(hours))), output_field=DateTimeField())
     rows = [service._inst(r) for r in (WorkflowInstance.objects.for_company(cid)
                                          .filter(state=service.State.PENDING, created_at__lt=cutoff)
-                                         .order_by('created_at', 'id').values(*service.INSTANCE_FIELDS)[:300])]
+                                         .order_by('created_at', 'id')
+                                         .values(*service.INSTANCE_FIELDS, emp_code=F('employee__emp_code'),
+                                                 name_en=F('employee__name_en'), name_ne=F('employee__name_ne'))[:300])]
     cards = service.summaries(rows) if rows else {}
     who = {r['id']: service.step_approvers(r) for r in rows}
     names = _names(cid, {u for v in who.values() for u in v})
     now = datetime.now(timezone.utc)
+    cache: dict = {}
     items = []
     for r in rows:
         step = service._current_step(r)
@@ -56,6 +59,8 @@ def stuck(user: AuthUser, hours: float = 48) -> dict:
             'stepLabel': step_label(step) if step else None,
             'waitingOn': [names.get(u, 'Someone') for u in who[r['id']]] or ['Nobody (HR decides)'],
             'waitingHours': round((now - created).total_seconds() / 3600),
+            # HR may decide reporting-line steps itself (service.can_act), so the card offers Approve/Reject too.
+            'canDecide': service.can_act(user, r, cache),
         })
     return {'hours': hours, 'items': items}
 

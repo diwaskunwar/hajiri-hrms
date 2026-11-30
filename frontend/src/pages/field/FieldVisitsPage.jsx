@@ -10,6 +10,7 @@ import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateLong, fmtDateShort, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** Managers and HR: who went where (field visits) and how long breaks ran. Managers see their team, HR everyone. */
 export default function FieldVisitsPage() {
@@ -45,35 +46,33 @@ export default function FieldVisitsPage() {
             ? 'Client and site visits by field staff, with arrival and departure times and where they were.'
             : 'Breaks taken during the day. Breaks longer than their limit are highlighted.'
         }
-        actions={
-          <Group gap="xs" wrap="wrap">
-            <SegmentedControl
-              size="xs"
-              value={view}
-              onChange={(x) => setView(x)}
-              data={[
-                { value: 'visits', label: 'Visits' },
-                { value: 'breaks', label: 'Breaks' },
-              ]}
-            />
-            <SegmentedControl
-              size="xs"
-              value={span}
-              onChange={(x) => setSpan(x)}
-              data={[
-                { value: 'day', label: 'Day' },
-                { value: 'week', label: '7 days' },
-              ]}
-            />
-            <DateField value={date} onChange={setDate} maxDate={todayNpt()} w={190} />
-            <Button size="xs" variant="default" leftSection={<IconDownload size={14} stroke={1.6} />} onClick={exportCsv}>
-              Excel
-            </Button>
-          </Group>
-        }
       >
         {view === 'visits' ? 'Field visits' : 'Breaks'}
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={view}
+          onChange={(x) => setView(x)}
+          data={[
+            { value: 'visits', label: 'Visits' },
+            { value: 'breaks', label: 'Breaks' },
+          ]}
+        />
+        <SegmentedControl
+          size="xs"
+          value={span}
+          onChange={(x) => setSpan(x)}
+          data={[
+            { value: 'day', label: 'Day' },
+            { value: 'week', label: '7 days' },
+          ]}
+        />
+        <DateField value={date} onChange={setDate} maxDate={todayNpt()} w={190} />
+        <Button size="xs" variant="default" leftSection={<IconDownload size={14} stroke={1.6} />} onClick={exportCsv}>
+          Excel
+        </Button>
+      </PageToolbar>
 
       {view === 'visits' ? (
         <>

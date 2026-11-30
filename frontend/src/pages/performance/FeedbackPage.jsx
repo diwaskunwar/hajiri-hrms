@@ -8,6 +8,7 @@ import { SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ColleaguePicker, fmtDateTime, ICON } from './parts';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** Continuous feedback: give it any time, ask colleagues for it, answer what you were asked. */
 export default function FeedbackPage() {
@@ -22,31 +23,27 @@ export default function FeedbackPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Feedback goes to the person and their manager. Mark it private to share it with their manager only."
-        actions={
-          <Group gap="xs" wrap="wrap">
-            <SegmentedControl
-              size="xs"
-              value={box}
-              onChange={(v) => setBox(v)}
-              data={[
-                { value: 'received', label: 'Received' },
-                { value: 'given', label: 'Given' },
-                { value: 'requests', label: 'Requests' },
-              ]}
-            />
-            <Button size="xs" variant="default" onClick={() => setAsk(true)}>
-              Ask for feedback
-            </Button>
-            <Button size="xs" leftSection={<IconSend {...ICON} />} onClick={() => setGive(true)}>
-              Give feedback
-            </Button>
-          </Group>
-        }
-      >
+      <SectionTitle hint="Feedback goes to the person and their manager. Mark it private to share it with their manager only.">
         Feedback
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={box}
+          onChange={(v) => setBox(v)}
+          data={[
+            { value: 'received', label: 'Received' },
+            { value: 'given', label: 'Given' },
+            { value: 'requests', label: 'Requests' },
+          ]}
+        />
+        <Button size="xs" variant="default" onClick={() => setAsk(true)}>
+          Ask for feedback
+        </Button>
+        <Button size="xs" leftSection={<IconSend {...ICON} />} onClick={() => setGive(true)}>
+          Give feedback
+        </Button>
+      </PageToolbar>
       {!q.loading && rows.length === 0 ? (
         <EmptyState
           icon={<IconMessageCircle size={20} stroke={1.6} />}

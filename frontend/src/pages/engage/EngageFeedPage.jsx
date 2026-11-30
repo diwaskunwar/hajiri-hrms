@@ -10,6 +10,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { useFeatures } from '../../lib/features';
 import { toast } from '../../lib/toast';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** The company feed: announcements and kudos, newest first, with celebrations, the leaderboard and the suggestion box alongside. */
 export default function EngageFeedPage() {
@@ -79,7 +80,7 @@ export default function EngageFeedPage() {
         <Grid.Col span={{ base: 12, md: 8 }}>
           <Stack gap="md">
             {kudosOn ? (
-              <Group justify="space-between">
+              <PageToolbar>
                 <SegmentedControl
                   size="xs"
                   value={filter}
@@ -90,7 +91,7 @@ export default function EngageFeedPage() {
                     { value: 'announcement', label: 'Announcements' },
                   ]}
                 />
-              </Group>
+              </PageToolbar>
             ) : null}
             {[...pinned, ...rest].map((i) =>
               i.type === 'kudos' ? (

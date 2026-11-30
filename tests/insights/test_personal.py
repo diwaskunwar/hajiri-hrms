@@ -34,6 +34,12 @@ def test_notification_links():
     assert link_for('relations.grievance.decided', {}, ['employee']) == '/me/help/grievances'
     assert link_for('anything', {'link': '/jobs'}) == '/jobs'
     assert link_for('mystery.thing', {}) is None
+    # Waiting for a decision: straight to that request on Approvals (it used to stay on the notifications list).
+    assert link_for('leave_request.pending', {'instanceId': 'i1'}, ['manager']) == '/approvals?open=i1'
+    assert link_for('regularisation_request.pending', {'instanceId': 'i2'}) == '/approvals?open=i2'
+    assert link_for('workflow.sla', {'instanceId': 'i3'}, ['manager']) == '/approvals?open=i3'
+    assert link_for('workflow.escalation', {}, ['hr']) == '/approvals'
+    assert link_for('hiring.applied', {'jobId': 'j', 'applicationId': 'a'}, ['hr']) == '/hiring/pipeline?job=j&candidate=a'
 
 
 def test_inbox_items_carry_links(client, pw):

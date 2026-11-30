@@ -1,5 +1,21 @@
-import { Alert, Avatar, Button, Code, Drawer, Group, List, Modal, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Avatar,
+  Button,
+  Code,
+  Drawer,
+  Group,
+  List,
+  Modal,
+  SegmentedControl,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
 import { IconCheck, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
+import { PageToolbar } from '../../components/PageToolbar';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { employees as empApi } from '../../api';
@@ -73,7 +89,7 @@ export default function EmployeesPage() {
           </>
         }
       />
-      <Group gap="sm" wrap="wrap">
+      <PageToolbar>
         <TextInput
           placeholder="Search by name or code"
           leftSection={<IconSearch size={16} stroke={1.6} />}
@@ -95,7 +111,7 @@ export default function EmployeesPage() {
             {rows.length} {rows.length === 1 ? 'person' : 'people'}
           </Text>
         ) : null}
-      </Group>
+      </PageToolbar>
       <DataTable
         rows={rows}
         rowKey={(r) => r.id}

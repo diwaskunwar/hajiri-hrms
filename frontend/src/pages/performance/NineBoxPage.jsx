@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { talent } from '../../api/talent';
 import { EmptyState } from '../../components/EmptyState';
 import { SectionTitle } from '../../components/PageHeader';
+import { PageToolbar } from '../../components/PageToolbar';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -37,30 +38,29 @@ export default function NineBoxPage() {
     }
   };
   if (q.error) return <Alert color="red">{q.error}</Alert>;
-  if (d && !d.cycles.length) return <EmptyState title="No review cycles yet" hint="Run a review cycle first; the 9-box uses its ratings." />;
+  if (d && !d.cycles.length)
+    return <EmptyState title="No review cycles yet" hint="Run a review cycle first; the 9-box uses its ratings." />;
   // Rows from high potential (top) to low; columns from low performance (left) to high.
   const grid = d ? [3, 2, 1].map((pot) => [1, 2, 3].map((perf) => d.boxes.find((b) => b.potential === pot && b.performance === perf))) : [];
   const everyone = d ? [...d.boxes.flatMap((b) => b.people), ...d.unplaced].sort((a, b) => a.name.localeCompare(b.name)) : [];
   return (
     <Stack gap="md">
-      <SectionTitle
-        hint="Performance is the review's final rating (low under 2.5, high from 3.75). Potential is HR's judgement, set below during calibration. Use it to plan development and succession, not as a rating."
-        actions={
-          d ? (
-            <Select
-              size="xs"
-              aria-label="Review cycle"
-              w={220}
-              data={d.cycles.map((c) => ({ value: c.id, label: c.name }))}
-              value={d.cycleId}
-              onChange={(v) => v && setCycle(v)}
-              allowDeselect={false}
-            />
-          ) : null
-        }
-      >
+      <SectionTitle hint="Performance is the review's final rating (low under 2.5, high from 3.75). Potential is HR's judgement, set below during calibration. Use it to plan development and succession, not as a rating.">
         9-box talent grid
       </SectionTitle>
+      {d ? (
+        <PageToolbar>
+          <Select
+            size="xs"
+            aria-label="Review cycle"
+            w={220}
+            data={d.cycles.map((c) => ({ value: c.id, label: c.name }))}
+            value={d.cycleId}
+            onChange={(v) => v && setCycle(v)}
+            allowDeselect={false}
+          />
+        </PageToolbar>
+      ) : null}
       {d ? (
         <Group align="stretch" gap="xs" wrap="nowrap">
           <Stack justify="space-around" w={24}>
@@ -131,7 +131,13 @@ export default function NineBoxPage() {
                       {p.designation ? ` · ${p.designation}` : ''}
                     </Text>
                   </Table.Td>
-                  <Table.Td ta="right">{p.rating ?? <Text span size="xs" c="dimmed">not rated</Text>}</Table.Td>
+                  <Table.Td ta="right">
+                    {p.rating ?? (
+                      <Text span size="xs" c="dimmed">
+                        not rated
+                      </Text>
+                    )}
+                  </Table.Td>
                   <Table.Td>
                     <SegmentedControl
                       size="xs"

@@ -77,6 +77,7 @@ import { warmCommonPages } from '../lib/prefetch';
 import { usePreferences } from '../lib/preferences';
 import { IconChevronDown } from '@tabler/icons-react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NotificationsBell } from './NotificationsBell';
 import { useAuth } from '../auth/AuthProvider';
 import { useCompanies } from '../auth/CompaniesProvider';
 import { CompanySwitcher } from './CompanySwitcher';
@@ -293,7 +294,34 @@ export function Layout() {
   }, [loc.pathname, close]);
   useEffect(() => warmCommonPages(), []);
   useEffect(() => {
-    const open = () => setCustomising(true);   // "Arrange my menu" on My preferences
+    // Scrolled down: the header board shrinks to one line (title · subtitle) so the filters stay and the list gets room.
+    const main = document.querySelector('.hj-main');
+    if (!main) return undefined;
+    let on = false;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      // Shrink only on pages with plenty to scroll, and grow back only at the very top: a gap wide enough that the
+      // board changing size can never flip it back (that made the page flicker).
+      const room = main.scrollHeight - main.clientHeight;
+      const next = on ? main.scrollTop > 2 : main.scrollTop > 80 && room > 320;
+      if (next !== on) {
+        on = next;
+        document.documentElement.toggleAttribute('data-scrolled', on);
+      }
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    main.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      main.removeEventListener('scroll', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+      document.documentElement.removeAttribute('data-scrolled');
+    };
+  }, []);
+  useEffect(() => {
+    const open = () => setCustomising(true); // "Arrange my menu" on My preferences
     window.addEventListener('hj:arrange-menu', open);
     return () => window.removeEventListener('hj:arrange-menu', open);
   }, []);
@@ -375,17 +403,24 @@ export function Layout() {
   const findEntry = (to) => {
     for (const g of fullGroups)
       for (const i of g.items) {
-        if (i.to === to && (!i.children || i.children.length < 2)) return { to: i.children?.[0]?.to ?? i.to, label: i.label, icon: i.icon, badge: i.badge };
+        if (i.to === to && (!i.children || i.children.length < 2))
+          return { to: i.children?.[0]?.to ?? i.to, label: i.label, icon: i.icon, badge: i.badge };
         const c = (i.children ?? []).find((x) => x.to === to);
         if (c) return { to: c.to, label: c.label, icon: i.icon, badge: c.badge };
         if (i.to === to) return { to: i.to, label: i.label, icon: i.icon, badge: i.badge };
       }
     return null;
   };
-  const shortcuts = navPrefs.pinned.map(findEntry).filter(Boolean).map((e) => ({ ...e, to: e.to, pinnedCopy: true }));
+  const shortcuts = navPrefs.pinned
+    .map(findEntry)
+    .filter(Boolean)
+    .map((e) => ({ ...e, to: e.to, pinnedCopy: true }));
   const groups = shortcuts.length ? [{ id: 'shortcuts', title: 'My shortcuts', items: shortcuts }, ...arranged] : arranged;
   const allItems = groups.flatMap((g) => g.items);
-  const current = activeLink(loc.pathname, arranged.flatMap((g) => g.items));
+  const current = activeLink(
+    loc.pathname,
+    arranged.flatMap((g) => g.items),
+  );
   const account = ACCOUNT.filter(visible);
   const covered = new Set(allItems.flatMap((i) => [i.to, ...(i.children ?? []).map((c) => c.to)]));
   const jumps = JUMPS.filter((j) => !covered.has(j.to) && (!j.roles || hasRole(...j.roles)) && featureOn(j.features) && groupOn(j.needs));
@@ -542,13 +577,7 @@ export function Layout() {
             <Link to="/" aria-label="Home" style={{ display: 'inline-flex', minWidth: 0, textDecoration: 'none', color: 'inherit' }}>
               <Brand height={20} />
             </Link>
-            <Tooltip label="Notifications">
-              <Indicator disabled={unread === 0} size={8} offset={6} color="red">
-                <ActionIcon variant="subtle" color="gray" component={Link} to="/me/notifications" aria-label="Notifications">
-                  <IconBell size={18} stroke={1.6} />
-                </ActionIcon>
-              </Indicator>
-            </Tooltip>
+            <NotificationsBell unread={unread} onUnread={setUnread} />
           </Group>
           {mobile ? null : (
             <Box mb={8}>
@@ -679,7 +708,14 @@ export function Layout() {
                 <span>{t.label}</span>
               </UnstyledButton>
             ) : (
-              <UnstyledButton key={t.to} component={Link} to={t.to} className="hj-tab" data-active={here || undefined} aria-current={here ? 'page' : undefined}>
+              <UnstyledButton
+                key={t.to}
+                component={Link}
+                to={t.to}
+                className="hj-tab"
+                data-active={here || undefined}
+                aria-current={here ? 'page' : undefined}
+              >
                 <Indicator disabled={!t.count} size={8} offset={2} color="red">
                   <Ico size={22} stroke={here ? 2 : 1.7} />
                 </Indicator>

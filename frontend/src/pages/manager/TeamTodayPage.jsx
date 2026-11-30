@@ -8,6 +8,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const notYetIn = (r) => !r.first_in && r.status !== 'Holiday' && r.status !== 'WeeklyOff' && r.status !== 'OnLeave';
 const onLeave = (r) => r.status === 'OnLeave' || r.status === 'HalfDayLeave';
@@ -57,7 +58,7 @@ export default function TeamTodayPage() {
           { key: 'leave', label: 'On leave', value: q.loading && !all.length ? '—' : counts.leave },
         ].map(({ hint, ...s }) => (hint ? { ...s, hint } : s))}
       />
-      <Group justify="space-between" wrap="wrap" gap="sm">
+      <PageToolbar>
         <SegmentedControl
           value={filter}
           onChange={setFilter}
@@ -73,7 +74,7 @@ export default function TeamTodayPage() {
         <Text size="sm" c="dimmed">
           {rows.length} {rows.length === 1 ? 'person' : 'people'}
         </Text>
-      </Group>
+      </PageToolbar>
       <DataTable
         rows={rows}
         rowKey={(r) => r.employee_id}

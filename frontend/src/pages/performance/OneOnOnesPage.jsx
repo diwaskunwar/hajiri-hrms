@@ -25,6 +25,7 @@ import { addDays, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { fmtDateTime, ICON, nptInstant, splitNpt } from './parts';
+import { PageToolbar } from '../../components/PageToolbar';
 
 const CADENCE = [
   { value: 'none', label: 'One-off' },
@@ -47,27 +48,23 @@ export default function OneOnOnesPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Regular conversations with your manager or your team. Only the two of you see the meeting; private notes are yours alone."
-        actions={
-          <Group gap="xs">
-            <SegmentedControl
-              size="xs"
-              value={show}
-              onChange={(v) => setShow(v)}
-              data={[
-                { value: 'upcoming', label: 'Upcoming' },
-                { value: 'past', label: 'Past' },
-              ]}
-            />
-            <Button size="xs" leftSection={<IconPlus {...ICON} />} disabled={!people.length} onClick={() => setCreate(true)}>
-              Schedule
-            </Button>
-          </Group>
-        }
-      >
+      <SectionTitle hint="Regular conversations with your manager or your team. Only the two of you see the meeting; private notes are yours alone.">
         1-on-1s
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={show}
+          onChange={(v) => setShow(v)}
+          data={[
+            { value: 'upcoming', label: 'Upcoming' },
+            { value: 'past', label: 'Past' },
+          ]}
+        />
+        <Button size="xs" leftSection={<IconPlus {...ICON} />} disabled={!people.length} onClick={() => setCreate(true)}>
+          Schedule
+        </Button>
+      </PageToolbar>
       {!q.loading && meetings.length === 0 ? (
         <EmptyState
           icon={<IconMessages size={20} stroke={1.6} />}

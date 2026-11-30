@@ -33,6 +33,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { CertificateExpiry, DELIVERY, ENROLL_STATUS } from './MyLearningPage';
 import { fmtDateTime, ICON, nptInstant } from './parts';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** Training for managers (their team) and HR (catalogue, sessions, assessments, certificates and spend). */
 export default function LearningAdminPage() {
@@ -41,21 +42,22 @@ export default function LearningAdminPage() {
   const [view, setView] = useState('courses');
   return (
     <Stack gap="lg">
-      <SegmentedControl
-        value={view}
-        onChange={(v) => setView(v)}
-        style={{ alignSelf: 'flex-start' }}
-        data={[
-          { value: 'courses', label: 'Courses' },
-          { value: 'enrollments', label: hr ? 'Enrolments' : 'My team' },
-          ...(hr
-            ? [
-                { value: 'expiring', label: 'Certificates' },
-                { value: 'cost', label: 'Spend' },
-              ]
-            : []),
-        ]}
-      />
+      <PageToolbar>
+        <SegmentedControl
+          value={view}
+          onChange={(v) => setView(v)}
+          data={[
+            { value: 'courses', label: 'Courses' },
+            { value: 'enrollments', label: hr ? 'Enrolments' : 'My team' },
+            ...(hr
+              ? [
+                  { value: 'expiring', label: 'Certificates' },
+                  { value: 'cost', label: 'Spend' },
+                ]
+              : []),
+          ]}
+        />
+      </PageToolbar>
       {view === 'courses' ? <Courses hr={hr} /> : null}
       {view === 'enrollments' ? <Enrollments hr={hr} /> : null}
       {view === 'expiring' && hr ? <Expiring /> : null}
@@ -632,33 +634,29 @@ function Enrollments({ hr }) {
   };
   return (
     <Stack gap="md">
-      <SectionTitle
-        hint="Record attendance after a classroom session; online courses complete themselves when the learner passes."
-        actions={
-          <Group gap="xs">
-            <Select
-              size="xs"
-              w={200}
-              placeholder="All courses"
-              clearable
-              value={course}
-              onChange={setCourse}
-              data={(courses.data?.courses ?? []).map((c) => ({ value: c.id, label: c.title }))}
-            />
-            <Select
-              size="xs"
-              w={170}
-              placeholder="Any status"
-              clearable
-              value={status}
-              onChange={setStatus}
-              data={Object.entries(ENROLL_STATUS).map(([v, s]) => ({ value: v, label: s.label }))}
-            />
-          </Group>
-        }
-      >
+      <SectionTitle hint="Record attendance after a classroom session; online courses complete themselves when the learner passes.">
         {hr ? 'Enrolments' : "Your team's training"}
       </SectionTitle>
+      <PageToolbar>
+        <Select
+          size="xs"
+          w={200}
+          placeholder="All courses"
+          clearable
+          value={course}
+          onChange={setCourse}
+          data={(courses.data?.courses ?? []).map((c) => ({ value: c.id, label: c.title }))}
+        />
+        <Select
+          size="xs"
+          w={170}
+          placeholder="Any status"
+          clearable
+          value={status}
+          onChange={setStatus}
+          data={Object.entries(ENROLL_STATUS).map(([v, s]) => ({ value: v, label: s.label }))}
+        />
+      </PageToolbar>
       <DataTable
         rows={q.data?.enrollments ?? []}
         rowKey={(e) => e.id}
@@ -770,23 +768,21 @@ function Expiring() {
   const q = useQuery(() => lrnApi.expiring(Number(days)), [days]);
   return (
     <Stack gap="md">
-      <SectionTitle
-        hint="Certificates that have expired or expire soon. People and HR are reminded 30 days ahead."
-        actions={
-          <SegmentedControl
-            size="xs"
-            value={days}
-            onChange={setDays}
-            data={[
-              { value: '30', label: '30 days' },
-              { value: '60', label: '60 days' },
-              { value: '180', label: '6 months' },
-            ]}
-          />
-        }
-      >
+      <SectionTitle hint="Certificates that have expired or expire soon. People and HR are reminded 30 days ahead.">
         Certificates expiring
       </SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={days}
+          onChange={setDays}
+          data={[
+            { value: '30', label: '30 days' },
+            { value: '60', label: '60 days' },
+            { value: '180', label: '6 months' },
+          ]}
+        />
+      </PageToolbar>
       <DataTable
         rows={q.data?.enrollments ?? []}
         rowKey={(e) => e.id}
@@ -828,17 +824,13 @@ function Cost() {
   const seats = useMemo(() => (q.data?.byCourse ?? []).reduce((s, x) => s + x.seats, 0), [q.data]);
   return (
     <Stack gap="md">
-      <SectionTitle
-        hint="Training spend from the cost per person of each course, counting enrolled and completed seats."
-        actions={
-          <Group gap="xs">
-            <DateField value={from} onChange={setFrom} w={170} />
-            <DateField value={to} onChange={setTo} w={170} />
-          </Group>
-        }
-      >
+      <SectionTitle hint="Training spend from the cost per person of each course, counting enrolled and completed seats.">
         Training spend
       </SectionTitle>
+      <PageToolbar>
+        <DateField value={from} onChange={setFrom} w={170} />
+        <DateField value={to} onChange={setTo} w={170} />
+      </PageToolbar>
       <StatStrip
         stats={[
           { key: 't', label: 'Total spend (NPR)', value: q.data ? fmtMoney(q.data.total) : '—' },

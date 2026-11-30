@@ -57,6 +57,8 @@ def test_stuck_approvals_can_be_moved(client, r13):
     items = _call(client, 'get', '/workflow/stuck', r13['hr']).json()['items']
     item = next(i for i in items if i['instanceId'] == str(inst.id))
     assert item['waitingHours'] >= 70 and item['waitingOn']
+    assert item['employee']['nameEn'] == Employee.objects.get(pk=r13['d']['sita']).name_en   # who asked, by name
+    assert isinstance(item['canDecide'], bool)
     assert _call(client, 'get', '/workflow/stuck', r13['emp']).status_code == 403
     assert _call(client, 'post', f'/workflow/{inst.id}/reassign', r13['hr'], {'userId': r13['emp'].user_id, 'reason': 'test'}).status_code == 400
     r = _call(client, 'post', f'/workflow/{inst.id}/reassign', r13['hr'], {'userId': r13['mgr'].user_id, 'reason': 'Manager away'})

@@ -8,6 +8,7 @@ import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateShort, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
+import { PageToolbar } from '../../components/PageToolbar';
 
 /** The employee's own field visits and breaks over the last week or month. */
 export default function MyFieldVisitsPage() {
@@ -22,22 +23,18 @@ export default function MyFieldVisitsPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Places you visited for work and the breaks you took."
-        actions={
-          <SegmentedControl
-            size="xs"
-            value={span}
-            onChange={setSpan}
-            data={[
-              { value: '7', label: '7 days' },
-              { value: '30', label: '30 days' },
-            ]}
-          />
-        }
-      >
-        Visits and breaks
-      </SectionTitle>
+      <SectionTitle hint="Places you visited for work and the breaks you took.">Visits and breaks</SectionTitle>
+      <PageToolbar>
+        <SegmentedControl
+          size="xs"
+          value={span}
+          onChange={setSpan}
+          data={[
+            { value: '7', label: '7 days' },
+            { value: '30', label: '30 days' },
+          ]}
+        />
+      </PageToolbar>
       <StatStrip
         stats={[
           { key: 'v', label: 'Visits', value: v.length },

@@ -316,8 +316,10 @@ a:hover > .hj-tile .hj-tile-go { transform: translateX(2px); background: var(--h
 .mantine-SegmentedControl-indicator { box-shadow: var(--hj-shadow-soft); border-radius: 9px; }
 .mantine-SegmentedControl-label { font-weight: 600; }
 .mantine-Badge-root { font-weight: 650; }
-.mantine-Table-th { background: transparent; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hj-muted); }
+.mantine-Table-th { background: var(--hj-surface); font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hj-muted); }
 .mantine-Table-tr { transition: background-color 120ms; }
+/* A pinned header row is solid (rows scroll under it, never show through) and sits above coloured rows. */
+.mantine-Table-thead { z-index: 3; box-shadow: 0 1px 0 var(--hj-line); }
 .mantine-Tabs-tab { font-weight: 600; }
 
 /* Tabs inside a page: quiet pills. */
@@ -549,7 +551,7 @@ html[data-motion='off'] .hj-req-track span { transition: none; }
    pages) scroll inside #root. */
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 #root { height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; }
-.hj-main { height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.hj-main { height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .hj-page { min-width: 0; }
 /* The page's title band stays at the top while the content under it scrolls (not on short screens, where it would
    take too much room). */
@@ -839,3 +841,97 @@ html[data-motion='off'] .hj-today-bar span { animation: none; }
 .hj-letter-pane { border: 1px solid var(--hj-line-soft); border-radius: 12px; }
 .hj-letter-preview { background: var(--hj-line-soft); border-radius: 12px; }
 @media (max-width: 900px) { .hj-letter-split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); } }
+
+/* Collapsible sections (components/Section.jsx): the whole title is the button; the chevron turns (transform only). */
+.hj-section-toggle { flex: 1; min-width: 0; border-radius: var(--mantine-radius-sm); padding: 2px 4px; margin: -2px -4px; }
+.hj-section-toggle:focus-visible { outline: 2px solid var(--hj-hydro); outline-offset: 2px; }
+.hj-section-icon { display: inline-flex; flex: none; }
+.hj-chevron { flex: none; color: var(--hj-muted); transform: rotate(-90deg); transition: transform 180ms var(--hj-ease); }
+.hj-chevron[data-open] { transform: none; }
+/* Rows inside a section reach the card edges, divided by a soft line. */
+.hj-section-rows { margin: 0 calc(-1 * var(--mantine-spacing-md)) calc(-1 * var(--mantine-spacing-md)); border-top: 1px solid var(--hj-line-soft); }
+.hj-row-line + .hj-row-line, .hj-row-line:first-child { border-top: 1px solid var(--hj-line-soft); }
+
+/* Notifications panel (components/NotificationsBell.jsx). */
+.hj-notif-head { border-bottom: 1px solid var(--hj-line-soft); }
+.hj-notif-foot { border-top: 1px solid var(--hj-line-soft); }
+.hj-notif-row { display: block; transition: background-color 120ms ease; }
+.hj-notif-row + .hj-notif-row { border-top: 1px solid var(--hj-line-soft); }
+.hj-notif-row:hover, .hj-notif-row:focus-visible { background: var(--hj-hydro-soft); }
+@media (prefers-reduced-motion: reduce) { .hj-chevron, .hj-notif-row { transition: none; } }
+
+/* Page filters inside the top board (components/PageToolbar.jsx): they stay in view while the page scrolls. */
+.hj-hero-tools:empty { display: none; }
+.hj-hero-tools { margin-top: 16px; }
+.hj-hero .hj-toolbar { row-gap: 8px; }
+.hj-hero .mantine-SegmentedControl-root { background: var(--hj-hero-tab); border: 1px solid var(--hj-hero-tab-line); }
+.hj-hero .mantine-SegmentedControl-indicator { background: var(--hj-hero-tab-active-bg); box-shadow: none; }
+.hj-hero .mantine-SegmentedControl-label { color: var(--hj-hero-muted); }
+.hj-hero .mantine-SegmentedControl-label[data-active],
+.hj-hero .mantine-SegmentedControl-control[data-active] .mantine-SegmentedControl-label { color: var(--hj-hero-tab-active-fg); }
+.hj-hero .mantine-Input-input {
+  background: var(--hj-hero-tab);
+  border-color: var(--hj-hero-tab-line);
+  color: var(--hj-hero-fg);
+}
+.hj-hero .mantine-Input-input::placeholder { color: var(--hj-hero-muted); opacity: 1; }
+.hj-hero .mantine-Input-input:focus { border-color: var(--hj-hero-tab-active-bg); }
+.hj-hero .mantine-Input-section { color: var(--hj-hero-muted); }
+.hj-hero .mantine-InputWrapper-label { color: var(--hj-hero-muted); }
+
+/* Several toolbars share one row in the board; the page's buttons (data-end) sit on the right. */
+.hj-hero-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.hj-hero-tools > .hj-toolbar[data-end] { margin-left: auto; order: 99; }
+/* Embedded actions without a board (short screens) keep their old place: right-aligned above the content. */
+.hj-embedded > .hj-toolbar[data-end] { justify-content: flex-end; margin-bottom: var(--mantine-spacing-md); }
+
+/* Scrolled: the board shrinks to one line, title · subtitle, and keeps its filters. */
+.hj-hero { transition: padding 200ms var(--hj-ease); }
+.hj-hero-title, .hj-hero-sub { transition: font-size 200ms var(--hj-ease); }
+@media (min-height: 640px) {
+  html[data-scrolled] .hj-hero { padding-top: 12px; padding-bottom: 12px; }
+  html[data-scrolled] .hj-hero-head { flex-direction: row; align-items: baseline; gap: 10px !important; flex-wrap: wrap; }
+  html[data-scrolled] .hj-hero-title { font-size: 18px !important; }
+  html[data-scrolled] .hj-hero-head .hj-hero-sub::before { content: '·'; margin-right: 10px; opacity: 0.6; }
+  html[data-scrolled] .hj-hero-back, html[data-scrolled] .hj-hero-tabs { display: none; }
+  html[data-scrolled] .hj-hero-tools { margin-top: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .hj-hero, .hj-hero-title, .hj-hero-sub { transition: none; } }
+
+/* Org chart as a tree (pages/people/OrgChartPage.jsx): cards joined by lines, top-down. Drag to move around. */
+.hj-org-wrap { position: relative; overflow: hidden; padding: 0; }
+.hj-org-zoom { position: absolute; top: 10px; right: 10px; z-index: 2; padding: 4px; border-radius: 10px; background: var(--hj-glass-strong); border: 1px solid var(--hj-line-soft); }
+.hj-org-canvas { height: min(72dvh, 760px); min-height: 360px; overflow: auto; cursor: grab; touch-action: none; overscroll-behavior: contain; }
+.hj-org-canvas[data-dragging] { cursor: grabbing; user-select: none; }
+.hj-org { --org-line: var(--hj-line-strong); display: inline-block; min-width: 100%; padding: 28px 40px 48px; text-align: center; }
+.hj-org ul { display: flex; justify-content: center; position: relative; margin: 0; padding: 22px 0 0; }
+.hj-org > ul { padding-top: 0; }
+.hj-org li { list-style: none; position: relative; padding: 22px 8px 0; display: flex; flex-direction: column; align-items: center; }
+.hj-org > ul > li { padding-top: 0; }
+/* The elbow lines: a bar across the siblings and a drop to each card. */
+.hj-org li::before, .hj-org li::after { content: ''; position: absolute; top: 0; right: 50%; width: 50%; height: 22px; border-top: 1px solid var(--org-line); }
+.hj-org li::after { right: auto; left: 50%; border-left: 1px solid var(--org-line); }
+.hj-org li:only-child::before { display: none; }
+.hj-org li:only-child::after { border-top: 0; }
+.hj-org li:first-child::before, .hj-org li:last-child::after { border: 0 none; }
+.hj-org li:last-child::before { border-right: 1px solid var(--org-line); border-radius: 0 8px 0 0; }
+.hj-org li:first-child::after { border-radius: 8px 0 0 0; }
+.hj-org > ul > li::before, .hj-org > ul > li::after { display: none; }
+.hj-org ul ul::before { content: ''; position: absolute; top: 0; left: 50%; height: 22px; border-left: 1px solid var(--org-line); }
+.hj-org-card {
+  width: 210px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px;
+  background: var(--hj-surface); border: 1px solid var(--hj-line); box-shadow: var(--hj-shadow-soft);
+  transition: border-color 140ms var(--hj-ease), transform 140ms var(--hj-ease);
+}
+.hj-org-card:hover { border-color: var(--hj-hydro); transform: translateY(-1px); }
+.hj-org-card[data-hit] { border-color: var(--hj-hydro); box-shadow: 0 0 0 3px var(--hj-hydro-soft); }
+.hj-org-open { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.hj-org-toggle {
+  align-self: center; display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 650; color: var(--hj-muted); background: var(--hj-raised); border: 1px solid var(--hj-line-soft);
+}
+.hj-org-toggle:hover { color: var(--hj-hydro); border-color: var(--hj-hydro); }
+/* Many people with no reports of their own: one tidy column under their manager. */
+.hj-org-stack-list { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; border: 1px dashed var(--hj-line); background: var(--hj-hydro-soft); }
+.hj-org-stack-list .hj-org-card { box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .hj-org-card { transition: none; } }
