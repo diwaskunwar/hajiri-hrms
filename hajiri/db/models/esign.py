@@ -33,6 +33,8 @@ class SignatureRequest(models.Model):
     signed_sha256 = models.TextField(blank=True, null=True)
     status = models.TextField(choices=Status, db_default='draft')
     sequential = models.BooleanField(db_default=False)
+    #: Fields HR filled before sending [{page, kind, x, y, w, h, label?, value}]; printed into the PDF when sent.
+    prefilled = models.JSONField(db_default=models.Value([], output_field=models.JSONField()))
     #: Copies of one PDF sent to many employees at once share a batch id.
     batch_id = models.UUIDField(blank=True, null=True)
     due_on = models.DateField(blank=True, null=True)
@@ -72,6 +74,8 @@ class SignatureSigner(models.Model):
     name = models.TextField()
     email = models.TextField()
     sort_order = models.SmallIntegerField(db_default=0)
+    #: 'sign' (signs and fills), 'fill' (fills, no signature) or 'view' (gets a copy, never acts).
+    role = models.TextField(db_default='sign')
     status = models.TextField(choices=Status, db_default='pending')
     #: [{page, kind, x, y, w, h, label?, required?, options?}]: fractions of the page, origin top left; page -1 is
     #: the audit-trail page. kind: signature, initials, name, email, date, text, number, checkbox or select.

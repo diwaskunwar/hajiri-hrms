@@ -55,6 +55,11 @@ export default function MySigningPage() {
                   </div>
                 </Group>
                 <Group gap="xs">
+                  {r.me?.role === 'view' && r.status !== 'completed' ? (
+                    <Badge color="gray" variant="light">
+                      Copy for you
+                    </Badge>
+                  ) : null}
                   {r.status === 'completed' ? (
                     <Button
                       component="a"
@@ -84,7 +89,7 @@ export default function MySigningPage() {
                     onClick={() => setOpen(r.id)}
                     leftSection={turn ? <IconSignature {...ICON} /> : null}
                   >
-                    {turn ? 'Review and sign' : 'Open'}
+                    {turn ? (r.me?.role === 'fill' ? 'Review and fill in' : 'Review and sign') : 'Open'}
                   </Button>
                 </Group>
               </Group>

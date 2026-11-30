@@ -86,7 +86,7 @@ class LetterTemplateIn(serializers.Serializer):
     code = _code()
     name = serializers.CharField(min_length=1, max_length=80)
     subject = serializers.CharField(min_length=1, max_length=160)
-    body = serializers.CharField(min_length=1, max_length=20000)
+    body = serializers.CharField(min_length=1, max_length=100000)
     requestable = serializers.BooleanField(default=False)
     visibleToEmployee = serializers.BooleanField(default=True)
 
@@ -94,7 +94,7 @@ class LetterTemplateIn(serializers.Serializer):
 class LetterTemplatePatchIn(serializers.Serializer):
     name = serializers.CharField(min_length=1, max_length=80, required=False)
     subject = serializers.CharField(min_length=1, max_length=160, required=False)
-    body = serializers.CharField(min_length=1, max_length=20000, required=False)
+    body = serializers.CharField(min_length=1, max_length=100000, required=False)
     requestable = serializers.BooleanField(required=False)
     visibleToEmployee = serializers.BooleanField(required=False)
     active = serializers.BooleanField(required=False)
@@ -105,13 +105,14 @@ class LetterSettingsIn(serializers.Serializer):
     signatoryName = _text(80, allow_null=True)
     signatoryTitle = _text(80, allow_null=True)
     refPrefix = serializers.RegexField(REF_PREFIX_RE, error_messages={'invalid': 'letters, digits, / _ - only'})
+    footerText = _text(160, allow_null=True, required=False)   # the company line at the foot of every page
 
 
 class LetterPreviewIn(serializers.Serializer):
     employeeId = serializers.UUIDField()
     templateId = serializers.UUIDField(required=False)
     subject = _text(160, required=False, trim_whitespace=False)
-    body = _text(20000, required=False, trim_whitespace=False)
+    body = _text(100000, required=False, trim_whitespace=False)
     purpose = _nullish_text(300, trim=False)
     addressedTo = _nullish_text(200, trim=False)
 
@@ -119,6 +120,9 @@ class LetterPreviewIn(serializers.Serializer):
 class LetterIssueIn(serializers.Serializer):
     templateId = serializers.UUIDField()
     employeeId = serializers.UUIDField()
+    # This letter's own text, when HR edited it before issuing (the template stays as it is).
+    subject = _text(160, required=False, trim_whitespace=False)
+    body = _text(100000, required=False, trim_whitespace=False)
     visibleToEmployee = serializers.BooleanField(required=False)
     purpose = _nullish_text(300)
     addressedTo = _nullish_text(200)

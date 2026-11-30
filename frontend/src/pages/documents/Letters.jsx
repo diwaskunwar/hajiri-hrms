@@ -9,18 +9,22 @@ import {
   Loader,
   Paper,
   Select,
+  SimpleGrid,
   Stack,
   Switch,
   Text,
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { IconAlertTriangle, IconBan, IconEye, IconMail, IconPrinter } from '@tabler/icons-react';
+import { IconAlertTriangle, IconBan, IconEye, IconMail, IconPrinter, IconSignature } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
+import { LetterRichEditor } from '../../components/esign/LetterRichEditor';
+import { LetterWorkspace } from '../../components/esign/LetterWorkspace';
+import { SendWizard } from '../../components/esign/SendWizard';
 import { fmtDate } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -59,7 +63,9 @@ export function LetterFrame({ html, height = 640 }) {
 
 /**
  * Issue a letter from a template: pick the employee (unless fixed), the template and any request details, preview it
- * with missing details highlighted, then issue it with the next reference number.
+ * with missing details highlighted, then issue it with the next reference number. "Edit this letter" changes the
+ * text for this letter only (details and places to sign can be inserted); "Send for signing" opens the signing steps
+ * with this letter, where signature, name, date and other fields are placed on the page.
  */
 export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssued }) {
   const tpls = useQuery(() => docsApi.templates(), [], { enabled: opened });
@@ -73,6 +79,8 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [text, setText] = useState({ subject: '', body: '' });
+  const [signing, setSigning] = useState(null); // prefill for the signing steps
 
   useEffect(() => {
     if (!opened) return;
@@ -87,8 +95,14 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
   const templates = (tpls.data?.templates ?? []).filter((t) => t.active !== false);
   const tpl = useMemo(() => templates.find((t) => t.id === templateId), [templates, templateId]);
   useEffect(() => {
-    if (tpl) setVisible(tpl.visible_to_employee !== false);
+    if (tpl) {
+      setVisible(tpl.visible_to_employee !== false);
+      setText({ subject: tpl.subject, body: tpl.body });
+    }
   }, [tpl]);
+  // The edited text, sent only when it differs from the template.
+  const edited = !!tpl && (text.subject !== tpl.subject || text.body !== tpl.body);
+  const override = edited ? { subject: text.subject, body: text.body } : {};
   const usesPurpose = !!tpl?.body && /\{\{\s*purpose\s*\}\}/.test(tpl.body + tpl.subject);
   const usesAddressee = !!tpl?.body && /\{\{\s*addressed_to\s*\}\}/.test(tpl.body + tpl.subject);
 
@@ -107,8 +121,9 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
           templateId,
           purpose: purpose.trim() || null,
           addressedTo: addressedTo.trim() || null,
+          ...override,
         });
-        if (alive) setPreview({ html: r.html, missing: r.missing });
+        if (alive) setPreview({ html: r.html, missing: r.missing, unknown: r.unknown ?? [] });
       } catch (e) {
         if (alive) {
           setPreview(null);
@@ -122,7 +137,7 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
       alive = false;
       clearTimeout(t);
     };
-  }, [opened, emp, templateId, purpose, addressedTo]);
+  }, [opened, emp, templateId, purpose, addressedTo, edited, text.subject, text.body]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const issue = async () => {
     if (!emp || !templateId) return;
@@ -135,6 +150,7 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
         purpose: purpose.trim() || null,
         addressedTo: addressedTo.trim() || null,
         ...(request ? { requestId: request.id } : {}),
+        ...override,
         allowMissing,
       });
       toast.ok(`Letter ${r.refNo} issued.`);
@@ -151,15 +167,10 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
 
   const missing = preview?.missing ?? [];
   const label = (k) => ph.data?.placeholders.find((p) => p.key === k)?.label.toLowerCase() ?? k;
-  return (
-    <Drawer
-      opened={opened}
-      onClose={onClose}
-      position="right"
-      size="xl"
-      title={<Text fw={600}>{request ? `Issue ${request.template_name.toLowerCase()} for ${request.name_en}` : 'Issue a letter'}</Text>}
-    >
-      <Stack gap="md">
+  const title = request ? `Issue ${request.template_name.toLowerCase()} for ${request.name_en}` : 'Issue a letter';
+  const left = (
+    <Stack gap="md">
+      <SimpleGrid cols={{ base: 1, sm: !employeeId && !request ? 2 : 1 }} spacing="sm">
         {!employeeId && !request ? <EmployeePicker value={emp} onChange={(v) => setEmp(v)} required status="all" /> : null}
         <Select
           label="Letter"
@@ -172,63 +183,122 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
           data={templates.map((t) => ({ value: t.id, label: t.name }))}
           placeholder={tpls.loading ? 'Loading templates…' : 'Choose a template'}
         />
-        {usesPurpose || request ? (
-          <TextInput
-            label="Purpose"
-            value={purpose}
-            onChange={(e) => setPurpose(e.currentTarget.value)}
-            maxLength={300}
-            placeholder="e.g. visa application"
-          />
-        ) : null}
-        {usesAddressee || request?.addressed_to ? (
-          <TextInput
-            label="Addressed to"
-            value={addressedTo}
-            onChange={(e) => setAddressedTo(e.currentTarget.value)}
-            maxLength={200}
-            placeholder="e.g. The Manager, ABC Bank"
-          />
-        ) : null}
-        <Switch label="Employee can see and print this letter" checked={visible} onChange={(e) => setVisible(e.currentTarget.checked)} />
-        {missing.length ? (
-          <Alert variant="light" color="orange" icon={<IconAlertTriangle {...ICON} />} title="Some details are missing">
-            <Text size="sm">Fill these in on the employee's profile, or issue with them left blank: {missing.map(label).join(', ')}.</Text>
-            <Checkbox
-              mt="xs"
-              label="Issue anyway with these left blank"
-              checked={allowMissing}
-              onChange={(e) => setAllowMissing(e.currentTarget.checked)}
+      </SimpleGrid>
+      {usesPurpose || request || usesAddressee || request?.addressed_to ? (
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+          {usesPurpose || request ? (
+            <TextInput label="Purpose" value={purpose} onChange={(e) => setPurpose(e.currentTarget.value)} maxLength={300} placeholder="e.g. visa application" />
+          ) : null}
+          {usesAddressee || request?.addressed_to ? (
+            <TextInput label="Addressed to" value={addressedTo} onChange={(e) => setAddressedTo(e.currentTarget.value)} maxLength={200} placeholder="e.g. The Manager, ABC Bank" />
+          ) : null}
+        </SimpleGrid>
+      ) : null}
+      <Switch label="Employee can see and print this letter" checked={visible} onChange={(e) => setVisible(e.currentTarget.checked)} />
+      {preview?.unknown?.length ? (
+        <Alert variant="light" color="red" title="Unknown details in the text">
+          {preview.unknown.join(', ')}. Insert details from the Insert detail menu.
+        </Alert>
+      ) : null}
+      {missing.length ? (
+        <Alert variant="light" color="orange" icon={<IconAlertTriangle {...ICON} />} title="Some details are missing">
+          <Text size="sm">Fill these in on the employee's profile, or issue with them left blank: {missing.map(label).join(', ')}.</Text>
+          <Checkbox mt="xs" label="Issue anyway with these left blank" checked={allowMissing} onChange={(e) => setAllowMissing(e.currentTarget.checked)} />
+        </Alert>
+      ) : null}
+      {tpl ? (
+        <>
+          <Group justify="space-between" align="flex-end">
+            <TextInput
+              label="Subject"
+              style={{ flex: 1 }}
+              value={text.subject}
+              maxLength={160}
+              onChange={(e) => setText({ ...text, subject: e.currentTarget.value })}
             />
-          </Alert>
-        ) : null}
-        {loading && !preview ? (
-          <Group justify="center" p="xl">
-            <Loader size="sm" />
+            {edited ? (
+              <Button size="xs" variant="subtle" color="gray" onClick={() => setText({ subject: tpl.subject, body: tpl.body })}>
+                Back to the template text
+              </Button>
+            ) : null}
           </Group>
-        ) : null}
-        {preview ? (
-          <LetterFrame html={preview.html} height={560} />
-        ) : emp && templateId ? null : (
-          <Text size="sm" c="dimmed">
-            Choose an employee and a letter to see a preview.
+          <LetterRichEditor
+            value={text.body}
+            onChange={(body) => setText((t) => ({ ...t, body }))}
+            fields={ph.data?.placeholders ?? []}
+            frame={ph.data?.frame}
+            subject={text.subject}
+            minHeight={560}
+          />
+          <Text size="xs" c="dimmed">
+            Changes are for this letter only; the template stays as it is.
           </Text>
-        )}
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            leftSection={<IconPrinter {...ICON} />}
-            loading={busy}
-            disabled={!emp || !templateId || (missing.length > 0 && !allowMissing)}
-            onClick={issue}
-          >
-            Issue letter
-          </Button>
-        </Group>
-      </Stack>
-    </Drawer>
+        </>
+      ) : (
+        <Text size="sm" c="dimmed">
+          Choose a letter to start.
+        </Text>
+      )}
+    </Stack>
+  );
+  const right = preview ? (
+    <div style={{ opacity: loading ? 0.7 : 1, transition: 'opacity 150ms' }}>
+      <LetterFrame html={preview.html} height={1180} />
+    </div>
+  ) : loading ? (
+    <Group justify="center" p="xl">
+      <Loader size="sm" />
+    </Group>
+  ) : (
+    <Text size="sm" c="dimmed" ta="center" mt="xl">
+      Choose an employee and a letter: it appears here exactly as it will print.
+    </Text>
+  );
+  return (
+    <>
+      <LetterWorkspace
+        opened={opened}
+        onClose={onClose}
+        busy={busy}
+        title={title}
+        left={left}
+        right={right}
+        footer={
+          <>
+            <Button variant="default" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              variant="light"
+              leftSection={<IconSignature {...ICON} />}
+              disabled={!emp || !templateId || !!preview?.unknown?.length}
+              onClick={() => setSigning({ templateId, subject: text.subject, body: text.body, name: tpl?.name, employeeId: emp, employeeName: null })}
+            >
+              Send for signing
+            </Button>
+            <Button
+              leftSection={<IconPrinter {...ICON} />}
+              loading={busy}
+              disabled={!emp || !templateId || (missing.length > 0 && !allowMissing) || !!preview?.unknown?.length}
+              onClick={issue}
+            >
+              Issue letter
+            </Button>
+          </>
+        }
+      />
+      {signing ? (
+        <SendWizard
+          prefill={signing}
+          onClose={() => setSigning(null)}
+          onSaved={() => {
+            setSigning(null);
+            onIssued?.();
+            onClose();
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 

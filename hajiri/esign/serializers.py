@@ -1,6 +1,8 @@
 """Request bodies of the e-signature API (strict: unknown keys are refused)."""
 from __future__ import annotations
 
+import re
+
 from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
@@ -52,10 +54,39 @@ class PlacementIn(StrictSerializer):
 @extend_schema_serializer(component_name='SignatureSignerIn')
 class SignerIn(StrictSerializer):
     employeeId = serializers.UUIDField()
+    role = serializers.ChoiceField(('sign', 'fill', 'view'), default='sign')
     placements = PlacementIn(many=True, required=False, max_length=MAX_FIELDS)
 
 
 @extend_schema_serializer(component_name='SignatureRequestIn')
+@extend_schema_serializer(component_name='SignaturePrefilledIn')
+class PrefilledIn(StrictSerializer):
+    """A field HR fills before sending: text, date, a tick, or a picture (a PNG or JPEG data URL, e.g. a logo or stamp)."""
+    page = serializers.IntegerField(min_value=0, max_value=9999)
+    kind = serializers.ChoiceField(('text', 'date', 'name', 'checkbox', 'image'))
+    label = nullish_text(60)
+    value = serializers.CharField(max_length=400_000, allow_blank=True, trim_whitespace=False)
+    x = _Fraction()
+    y = _Fraction()
+    w = _Fraction()
+    h = _Fraction()
+
+    def validate(self, attrs):
+        if attrs['x'] + attrs['w'] > 1.0001 or attrs['y'] + attrs['h'] > 1.0001:
+            raise serializers.ValidationError('The field goes off the page.')
+        v = attrs['value']
+        if attrs['kind'] == 'image':
+            if not re.match(r'^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$', v):
+                raise serializers.ValidationError('Add a PNG or JPEG picture.')
+        elif attrs['kind'] == 'checkbox':
+            attrs['value'] = 'true' if v == 'true' else ''
+        else:
+            attrs['value'] = ' '.join(v.split())[:200]
+            if not attrs['value']:
+                raise serializers.ValidationError(f"Fill in \"{attrs.get('label') or 'your field'}\" before sending.")
+        return attrs
+
+
 class RequestIn(StrictSerializer):
     fileId = serializers.UUIDField(required=False)
     title = text(200)
@@ -63,6 +94,7 @@ class RequestIn(StrictSerializer):
     sequential = serializers.BooleanField(default=False)
     dueOn = IsoDateField(as_string=False, required=False, allow_null=True)
     signers = SignerIn(many=True, min_length=1, max_length=20)
+    prefilled = PrefilledIn(many=True, required=False, max_length=MAX_FIELDS)
     send = serializers.BooleanField(default=False)
 
 
@@ -77,7 +109,7 @@ class FieldValueIn(StrictSerializer):
 class SignIn(StrictSerializer):
     """The signature (and initials) as PNG data URLs (drawn, or typed and drawn by the page), consent, and the password
     again."""
-    signature = serializers.CharField(max_length=800_000, trim_whitespace=False)
+    signature = serializers.CharField(max_length=800_000, trim_whitespace=False, required=False, allow_null=True)
     consent = serializers.BooleanField()
     password = serializers.CharField(max_length=200, trim_whitespace=False)
     values = FieldValueIn(many=True, required=False, max_length=MAX_FIELDS)

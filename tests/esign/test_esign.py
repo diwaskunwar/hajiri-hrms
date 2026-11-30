@@ -394,9 +394,9 @@ def _template_id(client, hr, code):
     return next(t['id'] for t in rows if t['code'] == code)
 
 
-def test_letter_template_becomes_a_signing_draft_with_fields_on_its_places(client, people, demo):
-    """The appointment letter (no places written in it) gets a "for the company" and an "accepted by" block; the
-    offer letter's own places are used; editing the text and rebuilding keeps the reference number; then both sign."""
+def test_letter_becomes_a_signing_draft_and_hr_places_the_fields(client, people, demo):
+    """A template, or a letter written in the editor (formatted HTML with detail chips), becomes a draft PDF with the
+    employee's details filled in; HR places the fields; rebuilding keeps the reference number; then both sign."""
     hr = people['hr']
     appt = _template_id(client, hr, 'appointment')
     r = _api(client, 'post', '/esign/from-letter', hr, {'templateId': appt, 'employeeId': demo['sita'],
@@ -405,32 +405,81 @@ def test_letter_template_becomes_a_signing_draft_with_fields_on_its_places(clien
     out = r.json()
     req = out['request']
     assert req['status'] == 'draft' and req['sequential'] and req['title'].startswith('Letter of appointment')
-    company, employee = req['signers']
-    assert company['employeeId'] == demo['ram'] and [p['kind'] for p in company['placements']] == ['signature']
-    assert employee['employeeId'] == demo['sita'] and [p['kind'] for p in employee['placements']] == ['signature', 'date']
+    assert [s['employeeId'] for s in req['signers']] == [demo['ram'], demo['sita']]
+    assert all(s['placements'] == [] for s in req['signers'])       # no automatic boxes: HR places the fields
     ref = out['refNo']
 
-    # The offer letter has the places written in; a company place needs someone to sign for the company.
-    offer = _template_id(client, hr, 'offer')
-    assert _api(client, 'post', '/esign/from-letter', hr, {'templateId': offer, 'employeeId': demo['sita']}).status_code == 400
-    assert _api(client, 'post', '/esign/from-letter', hr, {'templateId': offer, 'employeeId': demo['sita'],
-                                                           'signatoryEmployeeId': demo['sita']}).status_code == 400
-    # Unknown fields in edited text are refused.
-    bad = _api(client, 'post', '/esign/from-letter', hr, {'templateId': appt, 'employeeId': demo['sita'],
-                                                          'body': 'Dear {{employee.nmae}}'})
-    assert bad.status_code == 400 and 'employee.nmae' in bad.json()['error']
+    # Unknown details are refused, in plain text or as editor chips.
+    for body in ('Dear {{employee.nmae}}', '<p>Dear <span data-field="employee.nmae">x</span></p>'):
+        bad = _api(client, 'post', '/esign/from-letter', hr, {'templateId': appt, 'employeeId': demo['sita'], 'body': body})
+        assert bad.status_code == 400 and 'employee.nmae' in bad.json()['error']
+    # A blank letter (written or imported from Word) needs a subject and some words.
+    assert _api(client, 'post', '/esign/from-letter', hr, {'employeeId': demo['sita'], 'subject': 'x',
+                                                           'body': '<p> </p>'}).status_code == 400
 
-    # Rebuild the same draft with edited text and the employee's initials: same reference, new fields.
+    # Rebuild the same draft from a letter written in the editor: same reference number.
+    html = ('<h2>Welcome</h2><p>Dear <span data-field="employee.name">Employee full name</span>,</p>'
+            '<p style="text-align: justify">You join as <strong><span data-field="designation">x</span></strong>.</p>'
+            '<script>alert(1)</script><p>______________________________<br>Signature</p>')
     r = _api(client, 'post', '/esign/from-letter', hr, {
-        'templateId': appt, 'employeeId': demo['sita'], 'signatoryEmployeeId': demo['ram'], 'draftId': req['id'],
-        'body': 'Dear {{employee.name}},\n\nWelcome aboard as {{designation}}.\n\nInitials: {{initials.employee}}'})
+        'templateId': None, 'subject': 'Welcome letter', 'body': html, 'employeeId': demo['sita'],
+        'signatoryEmployeeId': demo['ram'], 'draftId': req['id']})
     assert r.status_code == 201, r.content
     assert r.json()['refNo'] == ref and r.json()['request']['id'] == req['id']
-    kinds = [p['kind'] for p in r.json()['request']['signers'][1]['placements']]
-    assert kinds == ['initials', 'signature', 'date']
+    assert r.json()['request']['title'].startswith('Welcome letter')
 
-    assert _api(client, 'post', f"/esign/requests/{req['id']}/send", hr).json()['request']['status'] == 'sent'
+    # The PDF preview works without an employee (details show their names) and with one.
+    for emp in (None, demo['sita']):
+        p = _api(client, 'post', '/esign/letter-preview', hr, {'subject': 'Welcome', 'body': html, 'employeeId': emp})
+        assert p.status_code == 200 and p.content.startswith(b'%PDF')
+
+    # HR places the fields (as the editor would) and sends; both sign.
+    upd = _api(client, 'put', f"/esign/requests/{req['id']}", hr, {
+        'title': 'Welcome letter', 'sequential': True, 'send': True,
+        'signers': [{'employeeId': demo['ram'], 'placements': [BOX | {'page': 0}]},
+                    {'employeeId': demo['sita'], 'placements': [BOX | {'page': 0, 'y': 0.5},
+                                                                {'page': 0, 'kind': 'date', 'x': 0.1, 'y': 0.62, 'w': 0.2, 'h': 0.03}]}]})
+    assert upd.status_code == 200, upd.content
     assert _sign(client, people['ram'], req['id']).status_code == 200
-    done = _sign(client, people['sita'], req['id'], values=[{'index': 2, 'value': '13 Mangsir 2083'}],
-                 initials=_signature_png())
+    done = _sign(client, people['sita'], req['id'], values=[{'index': 1, 'value': '14 Mangsir 2083'}])
     assert done.json()['request']['status'] == 'completed', done.content
+
+
+def test_people_sign_fill_or_get_a_copy_in_order_and_hr_fills_first(client, people, demo, login_as):
+    """Ram fills in (no signature), then Sita signs, and HR gets a copy; HR's own text, tick and logo are printed into
+    the PDF when it is sent. Only signers get a digital signature; the copy-only person never acts."""
+    from hajiri.db.models import Employee
+    hr_emp = Employee.objects.create(company_id=demo['company_id'], emp_code='E097', name_en='Hari Viewer')
+    viewer = login_as(['employee'], employee_id=str(hr_emp.id))
+    file_id = _upload(client, people['hr'], _sample_pdf(1))
+    text = {'page': 0, 'kind': 'text', 'label': 'Employee ID', 'x': 0.1, 'y': 0.2, 'w': 0.3, 'h': 0.03}
+    logo = _signature_png()
+    r = _api(client, 'post', '/esign/requests', people['hr'], {
+        'fileId': file_id, 'title': 'Joining form', 'sequential': True, 'send': True,
+        'signers': [{'employeeId': demo['ram'], 'role': 'fill', 'placements': [text]},
+                    {'employeeId': demo['sita'], 'role': 'sign', 'placements': [{**BOX, 'page': 0}]},
+                    {'employeeId': str(hr_emp.id), 'role': 'view', 'placements': [text]}],
+        'prefilled': [{'page': 0, 'kind': 'text', 'label': 'Site', 'value': 'Hetauda', 'x': 0.5, 'y': 0.1, 'w': 0.3, 'h': 0.03},
+                      {'page': 0, 'kind': 'checkbox', 'value': 'true', 'x': 0.5, 'y': 0.15, 'w': 0.03, 'h': 0.02},
+                      {'page': 0, 'kind': 'image', 'value': logo, 'x': 0.75, 'y': 0.02, 'w': 0.15, 'h': 0.06}]})
+    assert r.status_code == 201, r.content
+    req = r.json()['request']
+    assert req['total'] == 2 and [s['role'] for s in req['signers']] == ['fill', 'sign', 'view']
+    assert req['signers'][2]['placements'] == []                     # a copy has no fields
+    stored = SignatureRequest.objects.get(pk=req['id'])
+    assert len(stored.prefilled) == 3
+    orig = _api(client, 'get', f"/esign/requests/{req['id']}/original", people['hr']).content
+    assert orig != _sample_pdf(1) and hashlib.sha256(orig).hexdigest() == stored.original_sha256   # HR's fields printed in
+
+    # Order: Ram fills first; Sita waits; the copy-only person cannot act.
+    assert _sign(client, people['sita'], req['id']).status_code == 409
+    assert _sign(client, viewer, req['id']).status_code == 409
+    mine = _api(client, 'get', '/esign/mine', viewer).json()['requests']
+    assert mine and mine[0]['me']['role'] == 'view' and mine[0]['me']['myTurn'] is False
+    body = {'consent': True, 'password': PW, 'values': [{'index': 0, 'value': 'NS-0042'}]}   # no signature: fills only
+    assert _api(client, 'post', f"/esign/requests/{req['id']}/sign", people['ram'], body).status_code == 200
+    done = _sign(client, people['sita'], req['id'])
+    assert done.json()['request']['status'] == 'completed', done.content
+    data = _api(client, 'get', f"/esign/requests/{req['id']}/signed", people['hr']).content
+    assert len(esign_pdf.signature_report(data)) == 1                 # only Sita signed digitally
+    assert _api(client, 'get', f"/esign/requests/{req['id']}/signed", viewer).status_code == 200   # the copy opens

@@ -80,14 +80,14 @@ def _turn(r: SignatureRequest, signers: list[SignatureSigner]) -> set[str]:
     """Ids of the signers who may sign now."""
     if r.status != 'sent':
         return set()
-    pending = [s for s in signers if s.status == 'pending']
+    pending = [s for s in signers if s.status == 'pending' and s.role != 'view']   # copies never act
     if not r.sequential:
         return {str(s.id) for s in pending}
     return {str(pending[0].id)} if pending else set()
 
 
 def _signer_out(s: SignatureSigner, turn: set[str], *, full: bool) -> dict:
-    out = {'id': str(s.id), 'employeeId': str(s.employee_id), 'name': s.name, 'order': s.sort_order,
+    out = {'id': str(s.id), 'employeeId': str(s.employee_id), 'name': s.name, 'order': s.sort_order, 'role': s.role,
            'status': s.status, 'myTurn': str(s.id) in turn, 'viewedAt': _iso(s.viewed_at), 'signedAt': _iso(s.signed_at),
            'declinedAt': _iso(s.declined_at), 'declineReason': s.decline_reason, 'placements': s.placements,
            'fieldValues': s.field_values}
@@ -107,7 +107,8 @@ def _out(r: SignatureRequest, signers: list[SignatureSigner] | None = None, *, f
         'originalSha256': r.original_sha256, 'signedSha256': r.signed_sha256,
         'createdAt': _iso(r.created_at), 'sentAt': _iso(r.sent_at), 'completedAt': _iso(r.completed_at),
         'voidedAt': _iso(r.voided_at), 'voidReason': r.void_reason, 'batchId': str(r.batch_id) if r.batch_id else None,
-        'signed': sum(1 for s in signers if s.status == 'signed'), 'total': len(signers),
+        'signed': sum(1 for s in signers if s.status == 'signed'), 'total': sum(1 for s in signers if s.role != 'view'),
+        'prefilled': r.prefilled,
         'signers': [_signer_out(s, turn, full=full) for s in signers],
         'me': _signer_out(mine, turn, full=True) if mine else None,
     }
@@ -143,8 +144,9 @@ def _resolve_signers(company_id: str, items: list[dict]) -> list[dict]:
             raise BadRequestError(f"{emp['name_en']} has no Hajiri sign-in yet, so they cannot sign. Create their "
                                   'account first.')
         email = AppUser.objects.filter(pk=user_id).values_list('email', flat=True).first()
-        out.append({'employee_id': emp['id'], 'user_id': user_id, 'name': emp['name_en'], 'email': email,
-                    'sort_order': order, 'placements': item.get('placements') or []})
+        role = item.get('role') or 'sign'
+        out.append({'employee_id': emp['id'], 'user_id': user_id, 'name': emp['name_en'], 'email': email, 'role': role,
+                    'sort_order': order, 'placements': [] if role == 'view' else (item.get('placements') or [])})
     return out
 
 
@@ -209,8 +211,12 @@ def create_request(user: AuthUser, body: dict) -> dict:
         raise BadRequestError(str(e)) from e
     signers = _resolve_signers(company_id, b['signers'])
     _check_placements(signers, pages)
+    _check_prefilled(b.get('prefilled') or [], pages)
     r = _create_one(user, company_id, file_id=meta['id'], data=meta['data'], pages=pages, title=b['title'],
                     message=b.get('message'), sequential=b['sequential'], due_on=b.get('dueOn'), signers=signers)
+    if b.get('prefilled'):
+        _requests(company_id).filter(pk=r.pk).update(prefilled=b['prefilled'])
+        r.refresh_from_db()
     attach_file(company_id=company_id, file_id=meta['id'], user_id=user.id, purpose='signature_document',
                 attached_to=f'signature_request:{r.id}')
     if b.get('send'):
@@ -374,8 +380,10 @@ def update_request(user: AuthUser, request_id: str, body: dict) -> dict:
     b = validate(RequestIn, body)
     signers = _resolve_signers(company_id, b['signers'])
     _check_placements(signers, r.page_count)
+    _check_prefilled(b.get('prefilled') or [], r.page_count)
     _requests(str(r.company_id)).filter(pk=r.pk).update(title=b['title'], message=b.get('message') or None,
-                                                    sequential=b['sequential'], due_on=b.get('dueOn'), updated_at=Now())
+                                                    sequential=b['sequential'], due_on=b.get('dueOn'), updated_at=Now(),
+                                                    prefilled=b.get('prefilled') or [])
     SignatureSigner.objects.for_company(str(r.company_id)).filter(request=r).delete()
     SignatureSigner.objects.bulk_create([SignatureSigner(request=r, **s) for s in signers])
     r.refresh_from_db()
@@ -402,13 +410,38 @@ def _notify_turn(r: SignatureRequest, signers: list[SignatureSigner], only: set[
     return sent
 
 
+def _check_prefilled(items: list[dict], page_count: int) -> None:
+    if any(i['page'] >= page_count for i in items):
+        raise BadRequestError('One of your fields is on a page the document does not have.')
+    if sum(1 for i in items if i['kind'] == 'image') > 10:
+        raise BadRequestError('Add at most 10 pictures.')
+
+
+def _print_prefilled(r: SignatureRequest) -> None:
+    """Print HR's own fields (text, dates, ticks, pictures) into the document before anyone sees it: what is sent,
+    and hashed, already carries them."""
+    company_id = str(r.company_id)
+    original = read_file(company_id, str(r.original_file_id))
+    data = pdf.print_fields(original['data'], r.prefilled)
+    stored = save_file(company_id=company_id, purpose='signature_document', filename=original.get('filename') or f'{r.title}.pdf',
+                       file=ParsedFile('application/pdf', data), uploaded_by=None, attached_to=f'signature_request:{r.id}')
+    _requests(company_id).filter(pk=r.pk).update(original_file_id=stored['id'], original_sha256=stored['sha256'])
+    r.refresh_from_db()
+
+
 def _send(user: AuthUser, r: SignatureRequest) -> None:
     signers = _signers(r)
-    if not signers:
-        raise BadRequestError('Add at least one signer.')
-    missing = [s.name for s in signers if not any(p.get('kind', 'signature') == 'signature' for p in s.placements)]
+    if not any(s.role != 'view' for s in signers):
+        raise BadRequestError('Add at least one person who signs or fills it in.')
+    missing = [s.name for s in signers
+               if s.role == 'sign' and not any(p.get('kind', 'signature') == 'signature' for p in s.placements)]
     if missing:
         raise BadRequestError(f'Place a signature box for {", ".join(missing)} before sending.')
+    empty = [s.name for s in signers if s.role == 'fill' and not s.placements]
+    if empty:
+        raise BadRequestError(f'Place at least one field for {", ".join(empty)} to fill in.')
+    if r.prefilled:
+        _print_prefilled(r)
     _requests(str(r.company_id)).filter(pk=r.pk).update(status='sent', sent_at=Now(), updated_at=Now())
     r.refresh_from_db()
     _event(r, 'sent', actor=user.id)
@@ -609,6 +642,8 @@ def sign(user: AuthUser, request_id: str, body: dict, *, ip: str | None, user_ag
         raise NotFoundError('document not found')
     if r.status != 'sent':
         raise ConflictError(f'This document is {r.get_status_display().lower()}; it can no longer be signed.')
+    if mine.role == 'view':
+        raise ConflictError('You get a copy of this document; there is nothing for you to sign.')
     if mine.status != 'pending':
         raise ConflictError('You have already responded to this document.')
     if str(mine.id) not in _turn(r, signers):
@@ -617,10 +652,14 @@ def sign(user: AuthUser, request_id: str, body: dict, *, ip: str | None, user_ag
         raise BadRequestError('Tick the box to agree to sign electronically.')
 
     values = _field_values(mine, b.get('values') or [])
-    image = parse_upload(b['signature'], allowed=('image/png',), max_bytes=SIGNATURE_IMAGE_MAX)
-    stored = save_file(company_id=company_id, purpose='signature_image', filename=f'signature-{mine.name}.png',
-                       file=ParsedFile(image.mime, image.data), uploaded_by=user.id,
-                       attached_to=f'signature_signer:{mine.id}')
+    stored = {'id': None, 'sha256': ''}
+    if mine.role == 'sign':                # people who only fill in have no signature
+        if not b.get('signature'):
+            raise BadRequestError('Add your signature before signing.')
+        image = parse_upload(b['signature'], allowed=('image/png',), max_bytes=SIGNATURE_IMAGE_MAX)
+        stored = save_file(company_id=company_id, purpose='signature_image', filename=f'signature-{mine.name}.png',
+                           file=ParsedFile(image.mime, image.data), uploaded_by=user.id,
+                           attached_to=f'signature_signer:{mine.id}')
     initials_id = None
     if any(p.get('kind') == 'initials' for p in mine.placements):
         if not b.get('initials'):
@@ -640,7 +679,7 @@ def sign(user: AuthUser, request_id: str, body: dict, *, ip: str | None, user_ag
           after={'request': str(r.id), 'document_sha256': r.original_sha256})
 
     signers = _signers(r)
-    if all(s.status == 'signed' for s in signers):
+    if all(s.status == 'signed' for s in signers if s.role != 'view'):
         _complete(r, signers)
     else:
         if r.sequential:
@@ -657,7 +696,7 @@ def decline(user: AuthUser, request_id: str, body: dict, *, ip: str | None) -> d
     mine = SignatureSigner.objects.for_company(str(r.company_id)).filter(request=r, user_id=user.id).first() if r else None
     if r is None or mine is None or r.status == 'draft':
         raise NotFoundError('document not found')
-    if r.status != 'sent' or mine.status != 'pending':
+    if r.status != 'sent' or mine.status != 'pending' or mine.role == 'view':
         raise ConflictError('This document can no longer be declined.')
     SignatureSigner.objects.for_company(str(r.company_id)).filter(pk=mine.pk).update(status='declined', declined_at=Now(), decline_reason=b['reason'],
                                                       ip=ip)
@@ -687,19 +726,20 @@ def _complete(r: SignatureRequest, signers: list[SignatureSigner]) -> None:
     trail = {
         'title': r.title, 'id': str(r.id), 'sent_by': creator, 'sent_at': fmt(r.sent_at), 'completed_at': fmt(now),
         'original_sha256': r.original_sha256,
-        'signers': [{'name': s.name, 'email': s.email, 'signed_at': fmt(s.signed_at), 'viewed_at': fmt(s.viewed_at),
-                     'ip': s.ip, 'consent': 'I agree to sign electronically', 'approval_signature': s.approval_signature}
-                    for s in signers],
+        'signers': [{'name': s.name + (' (filled in)' if s.role == 'fill' else ''), 'email': s.email,
+                     'signed_at': fmt(s.signed_at), 'viewed_at': fmt(s.viewed_at), 'ip': s.ip,
+                     'consent': 'I agree to sign electronically', 'approval_signature': s.approval_signature}
+                    for s in signers if s.role != 'view'],
     }
     marks = []
-    for n, s in enumerate(signers, 1):
+    for n, s in enumerate([s for s in signers if s.role != 'view'], 1):
         image = read_file(company_id, str(s.signature_file_id))['data'] if s.signature_file_id else None
         initials = read_file(company_id, str(s.initials_file_id))['data'] if s.initials_file_id else None
         marks.append(pdf.SignerMark(
             field_name=f'Signature{n}', name=s.name, signed_at=s.signed_at, image_png=image, reason=f'Signed by {s.name}',
             placements=tuple(pdf.Placement(p['page'], p['x'], p['y'], p['w'], p['h'], p.get('kind', 'signature'))
                              for p in s.placements),
-            values=tuple(s.field_values or ()), initials_png=initials, email=s.email))
+            values=tuple(s.field_values or ()), initials_png=initials, email=s.email, pades=s.role == 'sign'))
     data = pdf.build_signed_pdf(original, trail, marks)
     stored = save_file(company_id=company_id, purpose='signed_document', filename=f'{r.title} (signed).pdf',
                        file=ParsedFile('application/pdf', data), uploaded_by=None,

@@ -8,11 +8,11 @@ import { useEffect, useRef, useState } from 'react';
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 /**
- * The pages of a PDF (fetched with the session cookie) drawn on canvases, each with an overlay layer.
+ * The pages of a PDF (fetched from `url` with the session cookie, or given as `data` bytes) drawn on canvases, each with an overlay layer.
  * `overlay(pageIndex)` draws boxes over a page; `onPageClick(pageIndex, fx, fy)` gets fractions of the page from the
  * top left. Rendered with eval and scripting off, inside the app's strict Content-Security-Policy.
  */
-export function PdfPages({ url, overlay, onPageClick, onPageDrop, maxWidth = 820, onLoaded }) {
+export function PdfPages({ url, data: bytes, overlay, onPageClick, onPageDrop, maxWidth = 820, onLoaded }) {
   const [doc, setDoc] = useState(null);
   const [error, setError] = useState(null);
 
@@ -23,9 +23,14 @@ export function PdfPages({ url, overlay, onPageClick, onPageDrop, maxWidth = 820
     setError(null);
     (async () => {
       try {
-        const res = await fetch(url, { credentials: 'include' });
-        if (!res.ok) throw new Error(`The document could not be opened (${res.status}).`);
-        const data = new Uint8Array(await res.arrayBuffer());
+        let data;
+        if (bytes) {
+          data = bytes.slice();          // pdf.js takes ownership of the buffer: give it a copy
+        } else {
+          const res = await fetch(url, { credentials: 'include' });
+          if (!res.ok) throw new Error(`The document could not be opened (${res.status}).`);
+          data = new Uint8Array(await res.arrayBuffer());
+        }
         task = pdfjs.getDocument({ data, isEvalSupported: false, enableXfa: false });
         const loaded = await task.promise;
         if (!cancelled) {
@@ -42,7 +47,7 @@ export function PdfPages({ url, overlay, onPageClick, onPageDrop, maxWidth = 820
       task?.destroy?.().catch?.(() => undefined);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
+  }, [url, bytes]);
 
   if (error) return <Alert color="red">{error}</Alert>;
   if (!doc)

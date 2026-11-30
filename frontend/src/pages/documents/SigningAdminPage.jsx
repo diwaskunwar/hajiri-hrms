@@ -355,9 +355,18 @@ function RequestDrawer({ id, onClose, onChanged, onEdit }) {
                       {s.declineReason ? ` · "${s.declineReason}"` : ''}
                     </Text>
                   </div>
-                  <Badge variant="light" color={SIGNER_STATUS[s.status]?.color}>
-                    {s.myTurn ? 'Their turn' : SIGNER_STATUS[s.status]?.label}
-                  </Badge>
+                  <Group gap={4} wrap="nowrap">
+                    {s.role && s.role !== 'sign' ? (
+                      <Badge variant="outline" color="gray">
+                        {s.role === 'fill' ? 'Fills in' : 'Gets a copy'}
+                      </Badge>
+                    ) : null}
+                    {s.role !== 'view' ? (
+                      <Badge variant="light" color={SIGNER_STATUS[s.status]?.color}>
+                        {s.myTurn ? 'Their turn' : SIGNER_STATUS[s.status]?.label}
+                      </Badge>
+                    ) : null}
+                  </Group>
                 </Group>
               </Paper>
             ))}

@@ -50,6 +50,8 @@ export function SignDocument({ id, onClose, onDone }) {
 
   const fields = useMemo(() => (me?.placements ?? []).map((p, index) => ({ ...p, kind: kindOf(p), index })), [me]);
   const needsInitials = fields.some((f) => f.kind === 'initials');
+  // People who only fill in have no signature box and finish without one.
+  const needsSignature = fields.some((f) => f.kind === 'signature');
   const [values, setValues] = useState({});
   const [signature, setSignature] = useState(null);
   const [initials, setInitials] = useState(null);
@@ -125,7 +127,7 @@ export function SignDocument({ id, onClose, onDone }) {
     setBusy(true);
     try {
       const res = await esign.sign(id, {
-        signature,
+        signature: needsSignature ? signature : null,
         initials: needsInitials ? initials : null,
         consent,
         password,
@@ -391,8 +393,12 @@ export function SignDocument({ id, onClose, onDone }) {
                 <Paper withBorder radius="md" p="md">
                   <Stack gap="xs">
                     <Alert variant="light" color={me?.status === 'signed' ? 'green' : 'gray'} p="xs">
-                      {me?.status === 'signed'
-                        ? `You signed on ${fmtDate(nptDateOf(me.signedAt))}.`
+                      {me?.role === 'view'
+                        ? r.status === 'completed'
+                          ? 'Your copy is ready.'
+                          : 'You get a copy of this document. You will be told when everyone has finished.'
+                        : me?.status === 'signed'
+                        ? `You ${me.role === 'fill' ? 'filled this in' : 'signed'} on ${fmtDate(nptDateOf(me.signedAt))}.`
                         : r.status !== 'sent'
                           ? `This document is ${STATUS[r.status]?.label.toLowerCase()}.`
                           : 'It is not your turn yet: this document is signed in order.'}
@@ -486,7 +492,7 @@ export function SignDocument({ id, onClose, onDone }) {
             autoComplete="current-password"
             data-autofocus
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && consent && password && signature && !todo.length) sign();
+              if (e.key === 'Enter' && consent && password && (signature || !needsSignature) && !todo.length) sign();
             }}
           />
           <Group justify="flex-end">
@@ -497,10 +503,10 @@ export function SignDocument({ id, onClose, onDone }) {
               color="green"
               onClick={sign}
               loading={busy}
-              disabled={!consent || !password || !signature || todo.length > 0}
+              disabled={!consent || !password || (needsSignature && !signature) || todo.length > 0}
               leftSection={<IconSignature {...ICON} />}
             >
-              Sign document
+              {needsSignature ? 'Sign document' : 'Send my answers'}
             </Button>
           </Group>
         </Stack>

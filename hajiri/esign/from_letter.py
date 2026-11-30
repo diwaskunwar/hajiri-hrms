@@ -37,11 +37,13 @@ KIND = {'signature': 'signature', 'initials': 'initials', 'date': 'date'}
 
 @extend_schema_serializer(component_name='SignatureFromLetterIn')
 class FromLetterIn(StrictSerializer):
-    templateId = serializers.UUIDField()
+    templateId = serializers.UUIDField(required=False, allow_null=True)   # none: a letter imported from Word
     subject = text(160, required=False)
-    body = serializers.CharField(max_length=20000, required=False, trim_whitespace=False)
+    body = serializers.CharField(max_length=100000, required=False, trim_whitespace=False)
     employeeId = serializers.UUIDField()
     signatoryEmployeeId = serializers.UUIDField(required=False, allow_null=True)
+    #: Who receives it, in order, and what each does (sign, fill or view). Without it: the signatory then the employee.
+    people = serializers.ListField(child=serializers.DictField(), required=False, max_length=20)
     message = nullish_text(2000)
     draftId = serializers.UUIDField(required=False, allow_null=True)
 
@@ -57,13 +59,19 @@ def from_letter(user: AuthUser, body: dict) -> dict:
     _require_hr(user)
     b = validate(FromLetterIn, body)
     company_id = company_id_of(user)
-    t = (LetterTemplate.objects.for_company(company_id).filter(pk=b['templateId'], active=True)
-         .values('code', 'name', 'subject', 'body').first())
-    if not t:
-        raise NotFoundError('template not found')
+    if b.get('templateId'):
+        t = (LetterTemplate.objects.for_company(company_id).filter(pk=b['templateId'], active=True)
+             .values('code', 'name', 'subject', 'body').first())
+        if not t:
+            raise NotFoundError('template not found')
+    else:
+        if not b.get('subject') or not b.get('body'):
+            raise BadRequestError('Give the letter a subject and some text.')
+        t = {'code': 'custom', 'name': b['subject'], 'subject': b['subject'], 'body': b['body']}
     subject = b.get('subject') or t['subject']
     text_ = b['body'] if b.get('body') is not None else t['body']
-    if not text_.strip():
+    from hajiri.documents.letter_html import is_html, plain_text
+    if not (plain_text(text_) if is_html(text_) else text_).strip():
         raise BadRequestError('The letter is empty.')
     bad = unknown_placeholders(subject, text_)
     if bad:
@@ -86,27 +94,41 @@ def from_letter(user: AuthUser, body: dict) -> dict:
     if values is None:
         raise BadRequestError('The employee is not in this company.')
 
-    people = [{'employeeId': signatory_id}] if signatory_id else []
-    people.append({'employeeId': employee_id})
+    if b.get('people'):
+        people = [{'employeeId': str(p.get('employeeId')), 'role': p.get('role') if p.get('role') in ('sign', 'fill', 'view') else 'sign'}
+                  for p in b['people']]
+    else:
+        people = ([{'employeeId': signatory_id}] if signatory_id else []) + [{'employeeId': employee_id}]
     resolved = _resolve_signers(company_id, people)     # checks they work here and can sign in
     # Who signs for the company: the chosen person (with their job title), else the letter settings' signatory.
+    # Who signs for the company: the chosen signatory, else the first other person who signs, else the settings.
+    if b.get('people'):
+        first = next((r_ for r_ in resolved if r_['role'] == 'sign' and str(r_['employee_id']) != employee_id), None)
+        signatory_id = str(first['employee_id']) if first else None
     if signatory_id:
         title_ = Employee.objects.for_company(company_id).filter(pk=signatory_id).values_list('designation', flat=True).first()
-        signatory = {'name': resolved[0]['name'], 'title': title_ or s.get('signatoryTitle')}
+        name_ = next(r_['name'] for r_ in resolved if str(r_['employee_id']) == signatory_id)
+        signatory = {'name': name_, 'title': title_ or s.get('signatoryTitle')}
     else:
         signatory = {'name': s.get('signatoryName'), 'title': s.get('signatoryTitle')}
     values = {**values, 'signatory.name': signatory['name'], 'signatory.title': signatory['title']}
     data, places, missing = build_letter_pdf(company=company_head(company_id), ref_no=ref, date_label=bs_label(npt_today().isoformat()),
                                              subject=subject, body=text_, values=values, signatory=signatory,
-                                             company_signs=bool(signatory_id))
+                                             company_signs=bool(signatory_id), footer_text=s.get('footerText'))
     pages = pdf.check_signable(data)
 
     def boxes(who):
         return [{'page': p.page, 'kind': KIND[p.kind], 'x': p.x, 'y': p.y, 'w': p.w, 'h': p.h}
                 for p in places if p.who == who]
-    if signatory_id:
-        resolved[0]['placements'] = boxes('company')
-    resolved[-1]['placements'] = boxes('employee')
+    # Places written into an older plain-text letter: the employee's go to the letter's employee, the company's to
+    # the first other person who signs.
+    for r_ in resolved:
+        if r_['role'] != 'view' and str(r_['employee_id']) == employee_id:
+            r_['placements'] = boxes('employee')
+            break
+    other = next((r_ for r_ in resolved if r_['role'] == 'sign' and str(r_['employee_id']) != employee_id), None)
+    if other is not None:
+        other['placements'] = boxes('company')
     for i, r in enumerate(resolved):
         r['sort_order'] = i
     title = f"{subject} – {values['employee.name']}"
@@ -129,3 +151,31 @@ def from_letter(user: AuthUser, body: dict) -> dict:
                 attached_to=f'signature_request:{r.id}')
     _event(r, 'updated', actor=user.id, letterRef=ref, template=t['code'])
     return {'request': _out(r), 'missing': missing, 'refNo': ref}
+
+
+@extend_schema_serializer(component_name='SignatureLetterPreviewIn')
+class LetterPreviewIn(StrictSerializer):
+    subject = text(160, required=False, allow_blank=True)
+    body = serializers.CharField(max_length=100000, allow_blank=True, trim_whitespace=False)
+    employeeId = serializers.UUIDField(required=False, allow_null=True)
+
+
+def letter_preview(user: AuthUser, body: dict) -> bytes:
+    """The letter as it will be sent, as a PDF, for the live preview next to the editor. Without an employee, each
+    detail shows its name in brackets ("[Employee full name]")."""
+    from hajiri.documents.letters import PLACEHOLDERS
+    _require_hr(user)
+    b = validate(LetterPreviewIn, body)
+    company_id = company_id_of(user)
+    values = None
+    if b.get('employeeId'):
+        values = employee_letter_values(company_id, str(b['employeeId']), ref_no='DRAFT')
+    if values is None:
+        values = {p['key']: f"[{p['label']}]" for p in PLACEHOLDERS}
+    s = letter_settings(company_id)
+    data, _places, _missing = build_letter_pdf(
+        company=company_head(company_id), ref_no='DRAFT', date_label=bs_label(npt_today().isoformat()),
+        subject=b.get('subject') or '', body=b['body'] or ' ', values=values,
+        signatory={'name': s.get('signatoryName'), 'title': s.get('signatoryTitle')}, company_signs=False,
+        footer_text=s.get('footerText'))
+    return data

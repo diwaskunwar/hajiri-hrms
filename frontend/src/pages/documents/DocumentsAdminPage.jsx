@@ -17,11 +17,9 @@ import {
   Text,
   Textarea,
   TextInput,
-  Tooltip,
-  UnstyledButton,
 } from '@mantine/core';
 import { IconArchive, IconBell, IconCheck, IconEye, IconFilePlus, IconPlus, IconPrinter, IconSearch, IconX } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { settings as settingsApi } from '../../api';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
@@ -37,6 +35,8 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ExpiryText } from './EmployeeDocuments';
 import { IssueLetterDrawer, LetterFrame, LetterTable, RequestList } from './Letters';
+import { LetterRichEditor } from '../../components/esign/LetterRichEditor';
+import { LetterWorkspace } from '../../components/esign/LetterWorkspace';
 
 const ICON = { size: 16, stroke: 1.6 };
 // ---------------------------------------------------------------- to review
@@ -312,6 +312,7 @@ function SignatoryCard() {
         signatoryName: q.data.settings.signatoryName ?? '',
         signatoryTitle: q.data.settings.signatoryTitle ?? '',
         refPrefix: q.data.settings.refPrefix,
+        footerText: q.data.settings.footerText ?? '',
       });
   }, [q.data]);
   if (!f) return null;
@@ -322,6 +323,7 @@ function SignatoryCard() {
         signatoryName: f.signatoryName.trim() || null,
         signatoryTitle: f.signatoryTitle.trim() || null,
         refPrefix: f.refPrefix.trim(),
+        footerText: f.footerText.trim() || null,
       });
       toast.ok('Letter settings saved.');
     } catch (e) {
@@ -336,7 +338,8 @@ function SignatoryCard() {
         Letterhead and signature
       </Text>
       <Text size="xs" c="dimmed" mb="sm">
-        Letters use the company name, address and logo from Settings, Company & rules. References read like {f.refPrefix || 'HR'}/2083/0001
+        The letterhead (logo, name, address, PAN) comes from Settings, Company & rules and is part of each letter, so you can change
+        it in the letter editor. References read like {f.refPrefix || 'HR'}/2083/0001
         and restart every BS year.
       </Text>
       <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="sm">
@@ -365,6 +368,15 @@ function SignatoryCard() {
           Save
         </Button>
       </SimpleGrid>
+      <TextInput
+        mt="sm"
+        label="Page footer"
+        description="A line at the foot of every page, before the reference and page number."
+        value={f.footerText}
+        maxLength={160}
+        onChange={(e) => setF({ ...f, footerText: e.currentTarget.value })}
+        placeholder="e.g. Hulas Infra Pvt. Ltd. · Biratnagar-3, Morang · 021-123456 · hr@hulas.com.np"
+      />
     </Paper>
   );
 }
@@ -374,7 +386,6 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
   const [emp, setEmp] = useState(null);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
-  const bodyRef = useRef(null);
 
   useEffect(() => {
     if (!emp || !form.subject.trim() || !form.body.trim()) {
@@ -402,22 +413,7 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
     };
   }, [emp, form.subject, form.body]);
 
-  const insert = (key) => {
-    const el = bodyRef.current;
-    const token = `{{${key}}}`;
-    if (!el) {
-      setForm({ ...form, body: form.body + token });
-      return;
-    }
-    const s = el.selectionStart ?? form.body.length;
-    const e = el.selectionEnd ?? s;
-    const next = form.body.slice(0, s) + token + form.body.slice(e);
-    setForm({ ...form, body: next });
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(s + token.length, s + token.length);
-    });
-  };
+
 
   const save = async () => {
     setBusy(true);
@@ -442,8 +438,12 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
   };
 
   return (
-    <Stack gap="md">
-      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
+    <LetterWorkspace
+      opened
+      onClose={onClose}
+      busy={busy}
+      title={form.id ? `Edit ${form.name}` : 'New letter template'}
+      left={
         <Stack gap="sm">
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
             <TextInput
@@ -470,34 +470,18 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
             maxLength={160}
             onChange={(e) => setForm({ ...form, subject: e.currentTarget.value })}
           />
-          <Textarea
-            ref={bodyRef}
-            label="Letter text"
-            required
-            autosize
-            minRows={14}
-            maxRows={26}
-            value={form.body}
-            maxLength={20000}
-            styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12.5, lineHeight: 1.6 } }}
-            description="Blank line = new paragraph. Lines starting with - become a list. **text** is bold."
-            onChange={(e) => setForm({ ...form, body: e.currentTarget.value })}
-          />
           <div>
-            <Text size="sm" fw={500} mb={6}>
-              Insert a detail
+            <Text size="sm" fw={500} mb={4}>
+              Letter text
             </Text>
-            <ScrollArea.Autosize mah={140}>
-              <Group gap={6}>
-                {(ph.data?.placeholders ?? []).map((p) => (
-                  <Tooltip key={p.key} label={p.label} withinPortal>
-                    <UnstyledButton onClick={() => insert(p.key)}>
-                      <Code fz={11}>{`{{${p.key}}}`}</Code>
-                    </UnstyledButton>
-                  </Tooltip>
-                ))}
-              </Group>
-            </ScrollArea.Autosize>
+            <LetterRichEditor
+              value={form.body}
+              onChange={(body) => setForm((f) => ({ ...f, body }))}
+              fields={ph.data?.placeholders ?? []}
+              frame={ph.data?.frame}
+              subject={form.subject}
+              minHeight={560}
+            />
           </div>
           <Group gap="lg">
             <Switch
@@ -515,6 +499,8 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
             ) : null}
           </Group>
         </Stack>
+      }
+      right={
         <Stack gap="sm">
           <EmployeePicker label="Preview for" value={emp} onChange={(v) => setEmp(v)} status="all" />
           {preview?.unknown.length ? (
@@ -528,13 +514,14 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
             </Text>
           ) : null}
           {preview ? (
-            <LetterFrame html={preview.html} height={620} />
+            <LetterFrame html={preview.html} height={1180} />
           ) : (
             <EmptyState compact title="Live preview" hint="Choose an employee to see the letter exactly as it will print." />
           )}
         </Stack>
-      </SimpleGrid>
-      <Group justify="flex-end">
+      }
+      footer={
+        <>
         <Button variant="default" onClick={onClose}>
           Cancel
         </Button>
@@ -545,8 +532,9 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
         >
           Save template
         </Button>
-      </Group>
-    </Stack>
+        </>
+      }
+    />
   );
 }
 
@@ -636,14 +624,7 @@ function TemplatesSection() {
           { key: 'upd', header: 'Updated', render: (t) => <Text size="sm">{fmtDate(nptDateOf(t.updated_at ?? null))}</Text> },
         ]}
       />
-      <Drawer
-        opened={!!form}
-        onClose={() => setForm(null)}
-        position="right"
-        size="100%"
-        title={<Text fw={600}>{form?.id ? `Edit ${form.name}` : 'New letter template'}</Text>}
-      >
-        {form ? (
+      {form ? (
           <TemplateEditor
             form={form}
             setForm={setForm}
@@ -653,7 +634,7 @@ function TemplatesSection() {
             }}
           />
         ) : null}
-      </Drawer>
+
     </Stack>
   );
 }

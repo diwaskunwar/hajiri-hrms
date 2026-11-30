@@ -6,8 +6,9 @@ The letter text is the same format as printed letters (hajiri.documents.letters:
 {{date.employee}}, {{sign.company}}, {{date.company}}) become empty boxes on the page; their positions come back as
 fractions of the page (origin top left, the e-signature placements format), so the signing fields sit exactly on them.
 
-When the text has no place for someone to sign, a block is added at the end: "For <company>" with the signatory's
-box (when a signatory signs) and "Accepted by" with the employee's signature and date.
+Letters written in the document editor (formatted HTML, hajiri.documents.letter_html) carry no places to sign: HR
+writes the signature lines as text and places the signing fields on the page in the next step. The older plain-text
+format may still hold {{sign.employee}}-style places; those become boxes with positions, as before.
 
 Pure: text and values in, (PDF bytes, places) out. Every value is escaped, so nothing in a name or an edited letter
 can add markup.
@@ -42,6 +43,9 @@ _body = ParagraphStyle('body', fontName='Helvetica', fontSize=10.5, leading=15.5
 _subject = ParagraphStyle('subject', parent=_body, fontName='Helvetica-Bold', fontSize=12, alignment=TA_CENTER,
                           spaceBefore=4, spaceAfter=14)
 _small = ParagraphStyle('small', parent=_body, fontSize=8.5, leading=11, textColor=MUTED, alignment=TA_RIGHT, spaceAfter=0)
+_h = {n: ParagraphStyle(n, parent=_body, fontName='Helvetica-Bold', fontSize=sz, leading=sz * 1.35, alignment=0,
+                        spaceBefore=6, spaceAfter=6) for n, sz in (('h1', 15), ('h2', 13), ('h3', 11.5))}
+_th = ParagraphStyle('th', parent=_body, fontName='Helvetica-Bold', alignment=0)
 _label = ParagraphStyle('label', parent=_body, fontSize=8.5, leading=11, textColor=MUTED, alignment=0, spaceAfter=0)
 
 
@@ -166,7 +170,8 @@ def _logo(data_url: str | None):
 
 
 def build_letter_pdf(*, company: dict, ref_no: str, date_label: str, subject: str, body: str, values: dict,
-                     signatory: dict, company_signs: bool) -> tuple[bytes, list[Place], list[str]]:
+                     signatory: dict, company_signs: bool, footer_text: str | None = None
+                     ) -> tuple[bytes, list[Place], list[str]]:
     """The letter as PDF bytes, its places to sign (with positions) and the placeholders that had no value."""
     missing: dict[str, None] = {}
     places: list[Place] = []
@@ -183,34 +188,18 @@ def build_letter_pdf(*, company: dict, ref_no: str, date_label: str, subject: st
     meta.setStyle([('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
                    ('TOPPADDING', (0, 0), (-1, -1), 10)])
     flow = [head, meta, Spacer(1, 6), Paragraph(f'<u>{_inline(subject, values, missing)}</u>', _subject)]
-    flow += _blocks(body, values, missing, places, names)
-
-    has = {(p.who, p.kind) for p in places}
-    # Closing blocks for whoever has no place to sign in the text.
-    if ('company', 'signature') not in has:
-        closing = [Spacer(1, 10), Paragraph('Yours sincerely,', _body)]
-        if company_signs:
-            p = Place(who='company', kind='signature')
-            places.append(p)
-            closing.append(SignBox(p, f"For {names['company']}"))
-        else:
-            closing.append(Spacer(1, 28))
-        closing.append(Paragraph('<b>%s</b><br/>%s' % (escape(signatory.get('name') or ''),
-                                                      escape(signatory.get('title') or '')), _body))
-        flow.append(KeepTogether(closing))
-    if ('employee', 'signature') not in has:
-        sig, date = Place(who='employee', kind='signature'), Place(who='employee', kind='date')
-        places += [sig, date]
-        flow.append(KeepTogether([
-            Spacer(1, 14), Paragraph('<b>Accepted by the employee</b>', _body),
-            Paragraph('I have read and accept the terms of this letter.', _body),
-            SignBox(sig, f"Signature: {names['employee']}"), Spacer(1, 4), SignBox(date, 'Date')]))
+    from .letter_html import flowables, is_html
+    if is_html(body):                     # the document editor: the letter is the whole page (its own letterhead)
+        flow = flowables(body, values, missing, {'body': _body, 'th': _th, **_h})
+    else:
+        flow += _blocks(body, values, missing, places, names)
 
     def footer(canvas, doc):
         canvas.saveState()
         canvas.setFont('Helvetica', 7.5)
         canvas.setFillColor(colors.HexColor('#8a8f99'))
-        canvas.drawString(20 * mm, 12 * mm, f"Reference {ref_no}. Issued from Hajiri by {names['company'].rstrip('.')}.")
+        line = f'{footer_text} · ' if footer_text else ''
+        canvas.drawString(20 * mm, 12 * mm, f"{line}Reference {ref_no}. Issued from Hajiri by {names['company'].rstrip('.')}.")
         canvas.drawRightString(PAGE_W - 20 * mm, 12 * mm, f'Page {doc.page}')
         canvas.restoreState()
 

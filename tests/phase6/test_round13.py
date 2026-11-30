@@ -141,3 +141,21 @@ def test_dashboard_overview(client, r13):
     assert custom.json()['days'] == 10
     assert _call(client, 'get', '/dashboard/overview?range=custom&from=2026-01-10&to=2025-01-01', r13['hr']).status_code == 400
     assert _call(client, 'get', '/dashboard/overview', r13['emp']).status_code == 403
+
+
+def test_every_worker_job_takes_the_time():
+    """The worker calls every periodic and daily job with the current time: a job without that argument fails every
+    run (clockReminders did)."""
+    import inspect
+
+    from django.apps import apps  # noqa: F401  (apps loaded: every module's jobs are registered)
+
+    from hajiri.worker import registry
+    jobs = registry.periodic_jobs() + (registry.daily_jobs() if hasattr(registry, 'daily_jobs') else [])
+    assert jobs
+    for j in jobs:
+        sig = inspect.signature(j.fn)
+        try:
+            sig.bind(object())
+        except TypeError:
+            raise AssertionError(f'worker job {j.name} must take the time as one argument') from None

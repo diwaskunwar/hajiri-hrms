@@ -88,10 +88,12 @@ def remind_company(company_id: str, now: datetime | None = None) -> dict:
 
 
 @periodic_job('clockReminders', every_seconds=300)
-def clock_reminders() -> dict:
+def clock_reminders(now: datetime | None = None) -> dict:
+    """Every 5 minutes (the worker passes the time, like every periodic job)."""
+    now = now.astimezone(NPT) if now else None
     total = {'in': 0, 'out': 0}
     for cid in Company.objects.values_list('id', flat=True):
-        r = remind_company(str(cid))
+        r = remind_company(str(cid), now)
         total['in'] += r['in']
         total['out'] += r['out']
     return total

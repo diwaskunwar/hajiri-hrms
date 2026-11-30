@@ -3,6 +3,7 @@ import {
   IconCalendar,
   IconCheckbox,
   IconHash,
+  IconPhoto,
   IconLetterCase,
   IconSelector,
   IconSignature,
@@ -24,6 +25,13 @@ export const FIELD_TYPES = {
   number: { label: 'Number', icon: IconHash, w: 0.14, h: 0.028, labelled: true, hint: 'A number they type' },
   checkbox: { label: 'Checkbox', icon: IconCheckbox, w: 0.028, h: 0.02, labelled: true, hint: 'A box they tick' },
   select: { label: 'Dropdown', icon: IconSelector, w: 0.2, h: 0.028, labelled: true, hint: 'One choice from a list' },
+  image: { label: 'Picture', icon: IconPhoto, w: 0.16, h: 0.07, mine: true, hint: 'A picture you add, such as a logo or stamp' },
+};
+
+/** Field types each kind of person can be given: HR's own ("Me") are filled before sending. */
+export const TYPES_FOR = {
+  me: ['text', 'date', 'name', 'checkbox', 'image'],
+  person: ['signature', 'initials', 'name', 'email', 'date', 'text', 'number', 'checkbox', 'select'],
 };
 
 export const kindOf = (b) => b.kind ?? 'signature';
@@ -33,6 +41,7 @@ export const fieldName = (b) => (FIELD_TYPES[kindOf(b)]?.labelled && b.label ? b
 
 /** Name, email and date are always required; signature and initials too; the rest when HR says so. */
 export const isRequired = (b) => {
+  if (b.value !== undefined) return false; // HR's own fields are filled before sending
   const k = kindOf(b);
   return FIELD_TYPES[k]?.auto || FIELD_TYPES[k]?.image ? true : b.required !== false;
 };

@@ -12,6 +12,7 @@ urlpatterns = [
     path(f'{P}/requests', api.RequestsView.as_view(), name='api_esign_requests'),
     path(f'{P}/bulk', api.BulkView.as_view(), name='api_esign_bulk'),
     path(f'{P}/from-letter', api.FromLetterView.as_view(), name='api_esign_from_letter'),
+    path(f'{P}/letter-preview', api.LetterPreviewView.as_view(), name='api_esign_letter_preview'),
     path(f'{P}/batches/<str:batch_id>/remind', api.BatchRemindView.as_view(), name='api_esign_batch_remind'),
     path(f'{P}/batches/<str:batch_id>/send', api.BatchSendView.as_view(), name='api_esign_batch_send'),
     path(f'{P}/batches/<str:batch_id>/void', api.BatchVoidView.as_view(), name='api_esign_batch_void'),

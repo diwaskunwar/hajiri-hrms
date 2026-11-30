@@ -6,6 +6,7 @@ import {
   Modal,
   MultiSelect,
   Paper,
+  ScrollArea,
   SegmentedControl,
   Stack,
   Stepper,
@@ -23,9 +24,10 @@ import { EmployeePicker } from '../EmployeePicker';
 import { FileUpload } from '../FileUpload';
 import { FieldEditor } from './FieldEditor';
 import { LetterEditor } from './LetterEditor';
+import { LetterPreview } from './LetterPreview';
 import { cleanBox, FIELD_TYPES, FitWindow, kindOf } from './fields';
 
-const STEPS = ['Document', 'Signers', 'Place fields', 'Review and send'];
+const STEPS = ['Document', 'People', 'Place fields', 'Review and send'];
 
 /**
  * Send a PDF for signing, in four steps: the document, who signs (in order or together), where each person signs
@@ -34,15 +36,18 @@ const STEPS = ['Document', 'Signers', 'Place fields', 'Review and send'];
  * The document is an uploaded PDF, or a letter template (appointment, offer, NDA...) filled in for one employee:
  * the server makes the PDF with fields on the letter's places to sign, as a draft HR then checks and sends.
  * `draft` reopens a saved draft (its PDF stays); `startStep` opens it at a step (2: the fields, for sending again).
+ * `prefill` {templateId, subject, body, name, employeeId, employeeName} starts from a letter already chosen and
+ * edited (from "Issue a letter"), at the signers step.
  */
-export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSaved }) {
-  const [step, setStep] = useState(startStep);
+export function SendWizard({ draft: initialDraft, startStep = 0, prefill, onClose, onSaved }) {
+  const [step, setStep] = useState(prefill ? 1 : startStep);
   // The draft being edited: the one reopened, or the one a letter template was made into.
   const [draft, setDraft] = useState(initialDraft ?? null);
-  const [source, setSource] = useState('upload'); // 'upload' | 'letter'
-  const [letter, setLetter] = useState({ templateId: null, subject: '', body: '', name: '' });
-  const [letterFor, setLetterFor] = useState(null); // {id, name}
-  const [signatory, setSignatory] = useState(null); // {id, name}
+  const [source, setSource] = useState(prefill ? 'letter' : 'upload'); // 'upload' | 'letter'
+  const [letter, setLetter] = useState(
+    prefill ? { templateId: prefill.templateId, subject: prefill.subject, body: prefill.body, name: prefill.name ?? '' } : { templateId: null, subject: '', body: '', name: '' },
+  );
+  const [letterFor, setLetterFor] = useState(prefill?.employeeId ? { id: prefill.employeeId, name: prefill.employeeName } : null); // {id, name}
   const [built, setBuilt] = useState(null); // what the current draft was made from
   const [missing, setMissing] = useState([]);
   const [version, setVersion] = useState(0);
@@ -52,9 +57,13 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
   const [message, setMessage] = useState(draft?.message ?? '');
   const [dueOn, setDueOn] = useState(draft?.dueOn ?? '');
   const [sequential, setSequential] = useState(draft?.sequential ?? false);
+  // The people it goes to, in order: {employeeId, name, role: 'sign' | 'fill' | 'view', placements}.
   const [signers, setSigners] = useState(
-    draft?.signers.map((s) => ({ employeeId: s.employeeId, name: s.name, placements: s.placements })) ?? [],
+    draft?.signers.map((s) => ({ employeeId: s.employeeId, name: s.name, role: s.role ?? 'sign', placements: s.placements })) ??
+      (prefill?.employeeId ? [{ employeeId: prefill.employeeId, name: prefill.employeeName ?? '', role: 'sign', placements: [] }] : []),
   );
+  // Fields HR fills now ("Me"): placements with a value; printed into the document when it is sent.
+  const [prefilled, setPrefilled] = useState(draft?.prefilled ?? []);
   const [eachRole, setEachRole] = useState({ each: true, employeeId: 'each', name: 'Each employee', placements: [] });
   const [recipients, setRecipients] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -63,28 +72,43 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
   const [busy, setBusy] = useState(false);
   const each = mode === 'each' && source === 'upload';
   const fromLetter = source === 'letter' && !initialDraft;
+  // The letter has words (HTML tags and empty paragraphs aside).
+  const letterHasText = !!letter.body.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() || /data-field=/.test(letter.body);
 
   useEffect(() => {
     empApi
       .list({ status: 'active' })
-      .then((r) => setEmployees(r.employees))
+      .then((r) => {
+        setEmployees(r.employees);
+        // People added before the list arrived (the letter's employee) get their names.
+        setSigners((xs) => xs.map((x) => (x.name ? x : { ...x, name: r.employees.find((e) => e.id === x.employeeId)?.name_en ?? 'Employee' })));
+      })
       .catch(() => setEmployees([]));
   }, []);
 
-  // The people fields belong to, in order, each with their colour.
+  // Who fields can be given to, each with a colour: the people who sign or fill in (not copies), then "Me".
   const roles = useMemo(() => {
-    const list = each ? [eachRole, ...signers.slice(0, 1)] : signers;
-    return list.map((s, i) => ({
-      ...s,
-      key: s.employeeId,
-      color: SIGNER_COLORS[i % SIGNER_COLORS.length],
-      name: each && !s.each ? `${s.name} (countersigns)` : s.name,
-    }));
-  }, [each, eachRole, signers]);
+    if (each) {
+      return [eachRole, ...signers.slice(0, 1)].map((s, i) => ({
+        ...s,
+        key: s.employeeId,
+        color: SIGNER_COLORS[i % SIGNER_COLORS.length],
+        name: s.each ? s.name : `${s.name} (countersigns)`,
+        target: s.each ? 'each' : 0,
+      }));
+    }
+    const people = signers
+      .map((s, idx) => ({ ...s, idx }))
+      .filter((s) => s.role !== 'view')
+      .map((s, i) => ({ ...s, key: s.employeeId, color: SIGNER_COLORS[i % SIGNER_COLORS.length], target: s.idx }));
+    return [...people, { key: 'me', name: 'Me (fill now)', me: true, placements: prefilled, color: '#495057', target: 'me' }];
+  }, [each, eachRole, signers, prefilled]);
 
   const setRole = (i, fn) => {
-    if (each && i === 0) setEachRole((r) => fn(r));
-    else setSigners((xs) => xs.map((s, j) => (j === (each ? i - 1 : i) ? fn(s) : s)));
+    const t = roles[i]?.target;
+    if (t === 'each') setEachRole((r) => fn(r));
+    else if (t === 'me') setPrefilled((p) => fn({ placements: p }).placements);
+    else setSigners((xs) => xs.map((s, j) => (j === t ? fn(s) : s)));
   };
 
   // A remade letter keeps its draft id: the version makes the page fetch the new PDF.
@@ -94,7 +118,7 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
     if (!id) return;
     setPicker(null);
     if (signers.some((s) => s.employeeId === id)) return toast.err(new Error('Already added.'));
-    const s = { employeeId: id, name: emp?.name_en ?? 'Signer', placements: [] };
+    const s = { employeeId: id, name: emp?.name_en ?? 'Signer', role: 'sign', placements: [] };
     if (each) setSigners([s]);
     else setSigners((xs) => [...xs, s]);
   };
@@ -107,7 +131,11 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
 
   // What is missing before each step can be left.
   const hasSig = (r) => r.placements.some((b) => kindOf(b) === 'signature');
-  const unnamed = roles.flatMap((r) =>
+  const actors = roles.filter((r) => !r.me);
+  const needsSig = actors.filter((r) => (r.role ?? 'sign') === 'sign' && !hasSig(r));
+  const noFields = actors.filter((r) => r.role === 'fill' && !r.placements.length);
+  const unfilled = prefilled.filter((b) => (kindOf(b) === 'checkbox' ? false : !(b.value ?? '').trim()));
+  const unnamed = roles.filter((r) => !r.me).flatMap((r) =>
     r.placements.filter((b) => FIELD_TYPES[kindOf(b)].labelled && kindOf(b) !== 'checkbox' && !(b.label ?? '').trim()),
   );
   const badSelect = roles.flatMap((r) =>
@@ -115,26 +143,32 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
   );
   const blockers = [
     fromLetter
-      ? !letter.templateId || !letter.body.trim()
-        ? 'Choose a letter template.'
-        : null
+      ? !letterHasText
+        ? 'Choose a template or a blank letter, and write it.'
+        : !letter.subject.trim()
+          ? 'Give the letter a subject.'
+          : null
       : !title.trim() || !(draft || file)
         ? 'Upload the PDF and give it a title.'
         : null,
-    fromLetter
-      ? !letterFor
-        ? 'Choose the employee the letter is for.'
-        : null
-      : (each ? !recipients.length : !signers.length)
-        ? each
+    fromLetter && !letterFor
+      ? 'Choose who the letter is for.'
+      : each
+        ? !recipients.length
           ? 'Choose the employees.'
-          : 'Add at least one signer.'
-        : null,
-    !roles.length
-      ? 'Add at least one signer.'
-      : !roles.every(hasSig)
-        ? `Place a signature for ${roles.filter((r) => !hasSig(r)).map((r) => r.name).join(', ')}.`
-        : unnamed.length
+          : null
+        : !signers.some((x) => x.role !== 'view')
+          ? 'Add at least one person who signs or fills it in.'
+          : null,
+    !actors.length
+      ? 'Add at least one person who signs or fills it in.'
+      : needsSig.length
+        ? `Place a signature for ${needsSig.map((r) => r.name).join(', ')}.`
+        : noFields.length
+          ? `Place at least one field for ${noFields.map((r) => r.name).join(', ')} to fill in.`
+          : unfilled.length
+            ? 'Fill in your own fields (Me) or remove them.'
+            : unnamed.length
           ? 'Give every text, number and dropdown field a label, so people know what to fill in.'
           : badSelect.length
             ? 'Every dropdown needs at least two choices.'
@@ -145,7 +179,8 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
 
   // Make (or remake) the letter's PDF and draft when its text, employee or signatory changed.
   const buildLetter = async () => {
-    const key = JSON.stringify([letter.templateId, letter.subject, letter.body, letterFor?.id, signatory?.id]);
+    const people = signers.map((x) => ({ employeeId: x.employeeId, role: x.role }));
+    const key = JSON.stringify([letter.templateId, letter.subject, letter.body, letterFor?.id, people]);
     if (draft && built === key) return true;
     setBusy(true);
     try {
@@ -154,7 +189,7 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
         subject: letter.subject,
         body: letter.body,
         employeeId: letterFor.id,
-        signatoryEmployeeId: signatory?.id ?? null,
+        people,
         draftId: draft?.id ?? null,
       });
       const d = r.request;
@@ -163,7 +198,8 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
       setVersion((v) => v + 1);
       setTitle(d.title);
       setSequential(d.sequential);
-      setSigners(d.signers.map((x) => ({ employeeId: x.employeeId, name: x.name, placements: x.placements })));
+      setSigners(d.signers.map((x) => ({ employeeId: x.employeeId, name: x.name, role: x.role, placements: x.placements })));
+      setPrefilled([]);
       setMissing(r.missing);
       setActive(0);
       return true;
@@ -208,7 +244,8 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
         sequential,
         dueOn: dueOn || null,
         send,
-        signers: signers.map((s) => ({ employeeId: s.employeeId, placements: s.placements.map(cleanBox) })),
+        signers: signers.map((s) => ({ employeeId: s.employeeId, role: s.role, placements: s.role === 'view' ? [] : s.placements.map(cleanBox) })),
+        prefilled: prefilled.map((b) => ({ page: b.page, kind: kindOf(b), label: b.label || null, value: b.value ?? '', x: b.x, y: b.y, w: b.w, h: b.h })),
       };
       const r = draft ? await esign.update(draft.id, body) : await esign.create({ ...body, fileId: file?.id });
       toast.ok(send ? `${body.title} sent for signing.` : 'Draft saved.');
@@ -238,24 +275,31 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
       </Stepper>
 
       <div className="hj-sw-main">
-        {step === 0 ? (
+        {step === 0 && fromLetter ? (
+          <div className="hj-letter-split">
+            <ScrollArea className="hj-letter-pane" type="auto">
+              <Stack gap="sm" p="sm">
+                {!initialDraft && !prefill ? <SourceSwitch source={source} setSource={setSource} setMode={setMode} /> : null}
+                <LetterEditor value={letter} onChange={setLetter} />
+              </Stack>
+            </ScrollArea>
+            <ScrollArea className="hj-letter-preview" type="auto">
+              <div style={{ padding: 12 }}>
+                {letter.body && letterHasText ? (
+                  <LetterPreview subject={letter.subject} body={letter.body} employeeId={letterFor?.id} />
+                ) : (
+                  <Text size="sm" c="dimmed" ta="center" mt="xl">
+                    The letter appears here as it will be sent.
+                  </Text>
+                )}
+              </div>
+            </ScrollArea>
+          </div>
+        ) : null}
+        {step === 0 && !fromLetter ? (
           <div className="hj-sw-narrow">
             <Stack gap="md">
-              {!initialDraft ? (
-                <SegmentedControl
-                  fullWidth
-                  value={source}
-                  onChange={(v) => {
-                    setSource(v);
-                    setMode('together');
-                  }}
-                  data={[
-                    { value: 'upload', label: 'Upload a PDF' },
-                    { value: 'letter', label: 'Use a letter template' },
-                  ]}
-                />
-              ) : null}
-              {fromLetter ? <LetterEditor value={letter} onChange={setLetter} /> : null}
+              {!initialDraft ? <SourceSwitch source={source} setSource={setSource} setMode={setMode} /> : null}
               {!initialDraft && !fromLetter ? (
                 <>
                   <SegmentedControl
@@ -312,25 +356,19 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
           <div className="hj-sw-narrow">
             <Stack gap="md">
               {fromLetter ? (
-                <>
-                  <EmployeePicker
-                    label="The letter is for"
-                    description="Their details fill the letter, and they sign it."
-                    value={letterFor?.id ?? null}
-                    onChange={(id, emp) => setLetterFor(id ? { id, name: emp?.name_en } : null)}
-                  />
-                  <EmployeePicker
-                    label="Signs for the company"
-                    description="Optional. Signs first; then the employee. Needed when the letter has a place for the company to sign."
-                    value={signatory?.id ?? null}
-                    onChange={(id, emp) => setSignatory(id ? { id, name: emp?.name_en } : null)}
-                  />
-                  <Text size="xs" c="dimmed">
-                    Next makes the letter with their details and puts the signing fields on its places to sign. You can move them on the
-                    next step.
-                  </Text>
-                </>
-              ) : each ? (
+                <EmployeePicker
+                  label="The letter is for"
+                  description="Their details fill in the letter (name, job title, salary...)."
+                  value={letterFor?.id ?? null}
+                  onChange={(id, emp) => {
+                    setLetterFor(id ? { id, name: emp?.name_en } : null);
+                    if (id && !signers.some((x) => x.employeeId === id))
+                      setSigners((xs) => [...xs, { employeeId: id, name: emp?.name_en ?? 'Employee', role: 'sign', placements: [] }]);
+                  }}
+                />
+              ) : null}
+              {each ? (
+
                 <>
                   <MultiSelect
                     label={`Employees (${recipients.length})`}
@@ -360,32 +398,14 @@ export function SendWizard({ draft: initialDraft, startStep = 0, onClose, onSave
                   )}
                 </>
               ) : (
-                <>
-                  <EmployeePicker label="Add a signer" value={picker} onChange={addSigner} />
-                  <Stack gap={6}>
-                    {roles.map((s, i) => (
-                      <SignerRow
-                        key={s.key}
-                        s={s}
-                        n={sequential ? i + 1 : null}
-                        onUp={i > 0 ? () => move(i, -1) : null}
-                        onDown={i < roles.length - 1 ? () => move(i, 1) : null}
-                        onRemove={() => {
-                          setSigners((xs) => xs.filter((x) => x.employeeId !== s.employeeId));
-                          setActive(0);
-                        }}
-                      />
-                    ))}
-                  </Stack>
-                  {signers.length > 1 ? (
-                    <Switch
-                      checked={sequential}
-                      onChange={(e) => setSequential(e.currentTarget.checked)}
-                      label="Sign in order"
-                      description="Each person is asked only after the one above has signed."
-                    />
-                  ) : null}
-                </>
+                <PeopleList
+                  people={signers}
+                  setPeople={setSigners}
+                  sequential={sequential}
+                  setSequential={setSequential}
+                  empOptions={empOptions}
+                  employees={employees}
+                />
               )}
             </Stack>
           </div>
@@ -517,3 +537,131 @@ function SignerRow({ s, n, onUp, onDown, onRemove }) {
   );
 }
 
+
+function SourceSwitch({ source, setSource, setMode }) {
+  return (
+    <SegmentedControl
+      fullWidth
+      value={source}
+      onChange={(v) => {
+        setSource(v);
+        setMode('together');
+      }}
+      data={[
+        { value: 'upload', label: 'Upload a PDF' },
+        { value: 'letter', label: 'Write or use a template' },
+      ]}
+    />
+  );
+}
+
+const ROLE = [
+  { value: 'sign', label: 'Signs' },
+  { value: 'fill', label: 'Fills in' },
+  { value: 'view', label: 'Gets a copy' },
+];
+
+/**
+ * Who it goes to: add several people at once, choose what each does (signs, fills in, or gets a copy), put them in
+ * order (1 → 2 → 3) or let everyone act at once.
+ */
+function PeopleList({ people, setPeople, sequential, setSequential, empOptions, employees }) {
+  const [adding, setAdding] = useState([]);
+  const add = (ids) => {
+    const have = new Set(people.map((p) => p.employeeId));
+    const fresh = ids
+      .filter((id) => !have.has(id))
+      .map((id) => ({ employeeId: id, name: employees.find((e) => e.id === id)?.name_en ?? 'Employee', role: 'sign', placements: [] }));
+    setPeople((xs) => [...xs, ...fresh]);
+    setAdding([]);
+  };
+  const move = (i, d) =>
+    setPeople((xs) => {
+      const ys = [...xs];
+      [ys[i], ys[i + d]] = [ys[i + d], ys[i]];
+      return ys;
+    });
+  const actors = people.filter((p) => p.role !== 'view').length;
+  let n = 0;
+  return (
+    <Stack gap="sm">
+      <Group gap="xs" align="flex-end" wrap="nowrap">
+        <MultiSelect
+          style={{ flex: 1 }}
+          label="Add people"
+          searchable
+          clearable
+          data={empOptions.filter((o) => !people.some((p) => p.employeeId === o.value))}
+          value={adding}
+          onChange={setAdding}
+          placeholder="Search by name or code; pick several"
+          maxDropdownHeight={260}
+          hidePickedOptions
+        />
+        <Button onClick={() => add(adding)} disabled={!adding.length}>
+          Add
+        </Button>
+      </Group>
+      {people.length ? (
+        <Stack gap={6}>
+          {people.map((p, i) => {
+            const acts = p.role !== 'view';
+            if (acts) n += 1;
+            return (
+              <Paper key={p.employeeId} withBorder p={8} radius="md" className="hj-person">
+                <Group justify="space-between" wrap="nowrap" gap="xs">
+                  <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
+                    <span className="hj-person-n" data-copy={acts ? undefined : true}>
+                      {acts ? (sequential ? n : '•') : '✉'}
+                    </span>
+                    <Text size="sm" fw={600} truncate>
+                      {p.name}
+                    </Text>
+                  </Group>
+                  <Group gap={4} wrap="nowrap">
+                    <SegmentedControl
+                      size="xs"
+                      value={p.role}
+                      onChange={(role) => setPeople((xs) => xs.map((x, j) => (j === i ? { ...x, role, placements: role === 'view' ? [] : x.placements } : x)))}
+                      data={ROLE}
+                      aria-label={`What ${p.name} does`}
+                    />
+                    <ActionIcon size="sm" variant="subtle" color="gray" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${p.name} up`}>
+                      <IconArrowUp size={14} />
+                    </ActionIcon>
+                    <ActionIcon size="sm" variant="subtle" color="gray" disabled={i === people.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${p.name} down`}>
+                      <IconArrowDown size={14} />
+                    </ActionIcon>
+                    <ActionIcon size="sm" variant="subtle" color="red" aria-label={`Remove ${p.name}`} onClick={() => setPeople((xs) => xs.filter((_, j) => j !== i))}>
+                      <IconTrash size={14} />
+                    </ActionIcon>
+                  </Group>
+                </Group>
+              </Paper>
+            );
+          })}
+        </Stack>
+      ) : (
+        <Text size="sm" c="dimmed">
+          Nobody yet. Add the people who sign it, fill it in, or get a copy.
+        </Text>
+      )}
+      {actors > 1 ? (
+        <SegmentedControl
+          value={sequential ? 'order' : 'once'}
+          onChange={(v) => setSequential(v === 'order')}
+          data={[
+            { value: 'order', label: 'In order (1 → 2 → 3)' },
+            { value: 'once', label: 'All at once' },
+          ]}
+        />
+      ) : null}
+      <Text size="xs" c="dimmed">
+        {sequential && actors > 1
+          ? 'Each person is asked when the one before has finished. People who get a copy are told when it is complete.'
+          : 'Everyone is asked at the same time. People who get a copy are told when it is complete.'}{' '}
+        On the next step you choose who fills each field, and fill your own (Me).
+      </Text>
+    </Stack>
+  );
+}

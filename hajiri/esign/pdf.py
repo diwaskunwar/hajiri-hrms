@@ -261,6 +261,7 @@ class SignerMark:
     values: tuple = ()        # what the signer typed, one per placement (None for signature boxes)
     initials_png: bytes | None = None   # the signer's initials, for initials boxes
     email: str | None = None
+    pades: bool = True                  # False: filled in only, no digital signature
 
 
 NPT = timezone(timedelta(hours=5, minutes=45), 'NPT')
@@ -407,6 +408,29 @@ def _rect(reader: PdfFileReader, page: int, p: Placement) -> tuple[int, int, int
     return int(left), int(bottom), int(right), int(top)
 
 
+def print_fields(original: bytes, items: list[dict]) -> bytes:
+    """HR's own fields printed into the document as page content (one incremental update): text, dates, names, ticks
+    and pictures (PNG or JPEG data URLs)."""
+    import base64
+    w = IncrementalPdfFileWriter(io.BytesIO(original), strict=False)
+    reader = PdfFileReader(io.BytesIO(original), strict=False)
+    last = _page_count(reader) - 1
+    for it in items:
+        place = Placement(min(it['page'], last), it['x'], it['y'], it['w'], it['h'], it['kind'])
+        v = it.get('value') or ''
+        if it['kind'] == 'image' and v.startswith('data:image/'):
+            png = base64.b64decode(v.split(',', 1)[1])
+            _stamp_png(w, place.page, place, lambda rect, png=png: _fit_image(png, rect), None)
+        elif it['kind'] == 'checkbox':
+            if v == 'true':
+                _stamp_png(w, place.page, place, _tick_image, None)
+        elif v:
+            _stamp_text(w, place.page, place, v, None)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
 def build_signed_pdf(original: bytes, trail: dict, marks: list[SignerMark]) -> bytes:
     """The completed document (module docstring). `trail` fills the audit page; `marks` are in signing order."""
     identity = signing_identity()
@@ -450,7 +474,7 @@ def build_signed_pdf(original: bytes, trail: dict, marks: list[SignerMark]) -> b
     data = buf.getvalue()
 
     signer = _pyhanko_signer(identity)
-    for mark in marks:
+    for mark in [m for m in marks if m.pades]:
         # One digital signature per signer, shown at their first signature box (the others are drawn above).
         boxes = [p for p in mark.placements if p.kind == 'signature'][:1] or [Placement(-1, 0.55, 0.80, 0.36, 0.08)]
         for i, place in enumerate(boxes):
