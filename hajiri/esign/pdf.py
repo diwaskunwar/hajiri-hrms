@@ -243,11 +243,12 @@ class Placement:
     y: float
     w: float
     h: float
-    kind: str = 'signature'   # signature, initials, name, email, date, text, number, checkbox or select
+    kind: str = 'signature'   # serializers.KINDS: signature, initials, name, email, date, company, title, text, ...
 
 
-#: Fields drawn as text; signature and initials are images; a ticked checkbox is a drawn tick.
-TEXT_KINDS = ('name', 'email', 'date', 'text', 'number', 'select')
+#: Fields drawn as text; signature and initials are images; a ticked checkbox is a drawn tick; an attachment prints
+#: the file's name; a note (instructions to the signer) prints nothing.
+TEXT_KINDS = ('name', 'email', 'date', 'company', 'title', 'text', 'number', 'select', 'radio')
 
 
 @dataclass(frozen=True)
@@ -463,6 +464,9 @@ def build_signed_pdf(original: bytes, trail: dict, marks: list[SignerMark]) -> b
             elif place.kind == 'checkbox':
                 if typed:
                     _stamp_png(w, page, place, _tick_image, pbox)
+            elif place.kind == 'attachment':
+                if isinstance(typed, dict) and typed.get('name'):
+                    _stamp_text(w, page, place, f"Attached: {typed['name']}", page_box=pbox)
             elif place.kind == 'initials':
                 png = mark.initials_png
                 if png:

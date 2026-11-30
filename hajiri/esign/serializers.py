@@ -16,7 +16,10 @@ class _Fraction(serializers.FloatField):
 
 
 #: Field types a box can be (what the signer does there).
-KINDS = ('signature', 'initials', 'name', 'email', 'date', 'text', 'number', 'checkbox', 'select')
+KINDS = ('signature', 'initials', 'name', 'email', 'date', 'company', 'title', 'text', 'number', 'checkbox', 'select',
+         'radio', 'attachment', 'note')
+#: Kinds with a list of choices.
+CHOICE_KINDS = ('select', 'radio')
 #: Boxes per person on one document (initials on every page of a long contract fit).
 MAX_FIELDS = 200
 
@@ -24,13 +27,14 @@ MAX_FIELDS = 200
 @extend_schema_serializer(component_name='SignaturePlacementIn')
 class PlacementIn(StrictSerializer):
     """A field box: page (0-based, -1 = the audit-trail page) and x, y, w, h as fractions of the page, origin top
-    left. kind is what the signer does there; label names text, number and select fields; options are a select's
-    choices."""
+    left. kind is what the signer does there; label names the field (for an attachment, the document asked for, e.g.
+    "Citizenship"); options are the choices of a dropdown or radio group; note is the text of a note to the signer."""
     page = serializers.IntegerField(min_value=-1, max_value=9999)
     kind = serializers.ChoiceField(KINDS, default='signature')
     label = nullish_text(60)
     required = serializers.BooleanField(default=True)
     options = serializers.ListField(child=serializers.CharField(max_length=60), required=False, max_length=30)
+    note = nullish_text(500)
     x = _Fraction()
     y = _Fraction()
     w = _Fraction()
@@ -41,13 +45,20 @@ class PlacementIn(StrictSerializer):
             raise serializers.ValidationError('The field box is too small.')
         if attrs['x'] + attrs['w'] > 1.0001 or attrs['y'] + attrs['h'] > 1.0001:
             raise serializers.ValidationError('The field box goes off the page.')
-        if attrs['kind'] == 'select':
-            opts = [o.strip() for o in attrs.get('options') or [] if o.strip()]
+        if attrs['kind'] in CHOICE_KINDS:
+            opts = list(dict.fromkeys(o.strip() for o in attrs.get('options') or [] if o.strip()))
             if len(opts) < 2:
-                raise serializers.ValidationError('A dropdown needs at least two choices.')
+                raise serializers.ValidationError(
+                    f"A {'dropdown' if attrs['kind'] == 'select' else 'choice'} needs at least two options.")
             attrs['options'] = opts
         else:
             attrs.pop('options', None)
+        if attrs['kind'] == 'note':
+            if not (attrs.get('note') or '').strip():
+                raise serializers.ValidationError('Write the note.')
+            attrs['required'] = False
+        else:
+            attrs.pop('note', None)
         return attrs
 
 
@@ -115,6 +126,31 @@ class SignIn(StrictSerializer):
     values = FieldValueIn(many=True, required=False, max_length=MAX_FIELDS)
     #: The initials as a PNG data URL, needed when the signer has an initials box.
     initials = serializers.CharField(max_length=300_000, trim_whitespace=False, required=False, allow_null=True)
+
+
+@extend_schema_serializer(component_name='SignatureAttachmentIn')
+class AttachmentIn(StrictSerializer):
+    """A file the signer adds for the attachment field at `index` (PDF, JPEG or PNG, as a data URL)."""
+    index = serializers.IntegerField(min_value=0, max_value=MAX_FIELDS - 1)
+    filename = text(200)
+    dataUrl = serializers.CharField(max_length=4_200_000, trim_whitespace=False)
+
+
+@extend_schema_serializer(component_name='SignatureSavedFieldIn')
+class SavedFieldIn(StrictSerializer):
+    """A field set up once and kept to place again (Saved fields in the editor)."""
+    name = text(60)
+    kind = serializers.ChoiceField([k for k in KINDS if k not in ('signature', 'initials')])
+    label = nullish_text(60)
+    required = serializers.BooleanField(default=True)
+    options = serializers.ListField(child=serializers.CharField(max_length=60), required=False, max_length=30)
+    note = nullish_text(500)
+    w = _Fraction()
+    h = _Fraction()
+
+
+class SavedFieldsIn(StrictSerializer):
+    fields = SavedFieldIn(many=True, max_length=50)
 
 
 @extend_schema_serializer(component_name='SignatureDeclineIn')

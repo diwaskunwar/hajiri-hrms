@@ -29,6 +29,11 @@ export const esign = {
   viewed: (id) => post(`/esign/requests/${id}/viewed`),
   sign: (id, b) => post(`/esign/requests/${id}/sign`, b),
   decline: (id, reason) => post(`/esign/requests/${id}/decline`, { reason }),
+  /** A file for an attachment field, sent on its own before signing: {fileId, name, bytes}. */
+  addAttachment: (id, b) => post(`/esign/requests/${id}/attachments`, b),
+  attachmentUrl: (id, signerId, index) => `/api/v1/esign/requests/${id}/attachments/${signerId}/${index}`,
+  savedFields: () => get('/esign/saved-fields'),
+  saveFields: (fields) => put('/esign/saved-fields', { fields }),
 
   originalUrl: (id, download = false) => `/api/v1/esign/requests/${id}/original${download ? '?download=1' : ''}`,
   signedUrl: (id, download = false) => `/api/v1/esign/requests/${id}/signed${download ? '?download=1' : ''}`,

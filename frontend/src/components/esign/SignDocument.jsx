@@ -15,8 +15,17 @@ import {
   Textarea,
   ThemeIcon,
 } from '@mantine/core';
-import { IconArrowRight, IconCircleCheck, IconCircleDashed, IconDownload, IconLock, IconSignature } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  IconArrowRight,
+  IconCircleCheck,
+  IconCircleDashed,
+  IconDownload,
+  IconLock,
+  IconNote,
+  IconPaperclip,
+  IconSignature,
+} from '@tabler/icons-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { nptDateOf } from '../../api/documents';
 import { esign, SIGNER_COLORS, STATUS } from '../../api/esign';
 import { useAuth } from '../../auth/AuthProvider';
@@ -25,7 +34,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { PageBox, PdfPages } from './PdfPages';
 import { initialsOf, SignaturePad, typedPng } from './SignaturePad';
-import { FIELD_TYPES, fieldName, FitWindow, isRequired, kindOf } from './fields';
+import { FIELD_TYPES, fieldName, fillable, FitWindow, isRequired, kindOf } from './fields';
 
 const ICON = { size: 16, stroke: 1.6 };
 const CONSENT =
@@ -34,6 +43,10 @@ const INK = { color: '#111827', fontFamily: 'Helvetica, Arial, sans-serif' };
 
 /** What a field is called to the signer (the name field keeps "Full name"). */
 const labelFor = (f) => (kindOf(f) === 'name' ? 'Full name' : fieldName(f));
+/** A stored value as text: an attachment is {file, name}. */
+const asText = (v) => (v && typeof v === 'object' ? `Attached: ${v.name}` : (v ?? ''));
+/** Files up to 3 MB (sent one at a time, before signing). */
+const ATTACH_MAX = 3 * 1024 * 1024;
 
 /**
  * Signing one document: the PDF with my fields on it and a panel that walks me through them. My signature is
@@ -48,7 +61,14 @@ export function SignDocument({ id, onClose, onDone }) {
   const me = r?.me;
   const canSign = !!me?.myTurn;
 
-  const fields = useMemo(() => (me?.placements ?? []).map((p, index) => ({ ...p, kind: kindOf(p), index })), [me]);
+  const all = useMemo(() => (me?.placements ?? []).map((p, index) => ({ ...p, kind: kindOf(p), index })), [me]);
+  // Notes are for reading; the rest are filled in.
+  const fields = useMemo(() => all.filter(fillable), [all]);
+  const notes = useMemo(() => all.filter((f) => !fillable(f)), [all]);
+  const [files, setFiles] = useState({}); // index -> {fileId, name} for attachment fields
+  const [uploading, setUploading] = useState(null);
+  const filePick = useRef(null);
+  const [pickFor, setPickFor] = useState(null);
   const needsInitials = fields.some((f) => f.kind === 'initials');
   // People who only fill in have no signature box and finish without one.
   const needsSignature = fields.some((f) => f.kind === 'signature');
@@ -94,7 +114,18 @@ export function SignDocument({ id, onClose, onDone }) {
       const next = { ...v };
       for (const f of fields) {
         if (next[f.index] !== undefined || FIELD_TYPES[f.kind].image) continue;
-        next[f.index] = f.kind === 'name' ? me.name : f.kind === 'email' ? (me.email ?? '') : f.kind === 'date' ? fmtDate(todayNpt()) : '';
+        next[f.index] =
+          f.kind === 'name'
+            ? me.name
+            : f.kind === 'email'
+              ? (me.email ?? '')
+              : f.kind === 'date'
+                ? fmtDate(todayNpt())
+                : f.kind === 'company'
+                  ? (me.facts?.company ?? '')
+                  : f.kind === 'title'
+                    ? (me.facts?.jobTitle ?? '')
+                    : '';
       }
       return next;
     });
@@ -102,7 +133,42 @@ export function SignDocument({ id, onClose, onDone }) {
   }, [me, fields, id, r?.status]);
 
   const done = (f) =>
-    f.kind === 'signature' ? !!signature : f.kind === 'initials' ? !!initials : f.kind === 'checkbox' ? values[f.index] === 'true' : !!(values[f.index] ?? '').trim();
+    f.kind === 'signature'
+      ? !!signature
+      : f.kind === 'initials'
+        ? !!initials
+        : f.kind === 'checkbox'
+          ? values[f.index] === 'true'
+          : f.kind === 'attachment'
+            ? !!files[f.index]
+            : !!(values[f.index] ?? '').trim();
+
+  // Attachment: pick a file, and it is sent straight away (one at a time, so large files fit).
+  const pickFile = (f) => {
+    setPickFor(f.index);
+    filePick.current?.click();
+  };
+  const upload = async (file) => {
+    const index = pickFor;
+    if (!file || index === null) return;
+    if (file.size > ATTACH_MAX) return toast.err(new Error('Use a file under 3 MB (a PDF, JPEG or PNG).'));
+    setUploading(index);
+    try {
+      const dataUrl = await new Promise((ok, bad) => {
+        const rd = new FileReader();
+        rd.onload = () => ok(String(rd.result));
+        rd.onerror = bad;
+        rd.readAsDataURL(file);
+      });
+      const res = await esign.addAttachment(id, { index, filename: file.name, dataUrl });
+      setFiles((x) => ({ ...x, [index]: { fileId: res.fileId, name: res.name } }));
+      toast.ok(`${res.name} added.`);
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setUploading(null);
+    }
+  };
   const required = fields.filter(isRequired);
   const todo = required.filter((f) => !done(f));
   const completed = required.length - todo.length;
@@ -120,7 +186,8 @@ export function SignDocument({ id, onClose, onDone }) {
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (f.kind === 'signature' && !signature) setTimeout(() => openAdopt('signature'), 350);
     else if (f.kind === 'initials' && !initials) setTimeout(() => openAdopt('initials'), 350);
-    else setTimeout(() => el?.querySelector('input,select')?.focus(), 350);
+    else if (f.kind === 'attachment' && !files[f.index]) setTimeout(() => pickFile(f), 350);
+    else setTimeout(() => el?.querySelector('input,select,button')?.focus(), 350);
   };
 
   const sign = async () => {
@@ -133,7 +200,17 @@ export function SignDocument({ id, onClose, onDone }) {
         password,
         values: fields
           .filter((f) => !FIELD_TYPES[f.kind].image)
-          .map((f) => ({ index: f.index, value: f.kind === 'checkbox' ? (values[f.index] === 'true' ? 'true' : '') : (values[f.index] ?? '').trim() })),
+          .map((f) => ({
+            index: f.index,
+            value:
+              f.kind === 'checkbox'
+                ? values[f.index] === 'true'
+                  ? 'true'
+                  : ''
+                : f.kind === 'attachment'
+                  ? (files[f.index]?.fileId ?? '')
+                  : (values[f.index] ?? '').trim(),
+          })),
       });
       toast.ok(res.request.status === 'completed' ? 'Signed. Everyone has signed; your copy is ready.' : 'Signed. Thank you.');
       onDone();
@@ -163,7 +240,7 @@ export function SignDocument({ id, onClose, onDone }) {
   const signedValue = (f) => {
     if (me?.status !== 'signed') return '';
     const v = (me.fieldValues ?? [])[f.index];
-    if (v) return f.kind === 'checkbox' ? '✓' : v;
+    if (v) return f.kind === 'checkbox' ? '✓' : asText(v);
     if (f.kind === 'name') return me.name;
     if (f.kind === 'date' && me.signedAt) return fmtDate(nptDateOf(me.signedAt));
     return '';
@@ -187,10 +264,12 @@ export function SignDocument({ id, onClose, onDone }) {
               ? `✓ ${initialsOf(s.name)}`
               : k === 'checkbox'
                 ? (v ? '✓' : '')
-                : (v ?? '')
+                : asText(v)
           : k === 'signature'
             ? `${s.name} signs here`
-            : `${s.name}: ${fieldName(b)}`;
+            : k === 'note'
+              ? `Note for ${s.name}`
+              : `${s.name}: ${fieldName(b)}`;
         boxes.push(
           <PageBox key={`o-${si}-${bi}`} box={b} color={signedIt ? '#2b8a3e' : '#9aa2ad'} dashed={!signedIt} label={s.name}>
             <span style={{ fontSize: 11, fontWeight: 600, padding: '0 4px', color: signedIt ? '#2b8a3e' : '#868e96', whiteSpace: 'nowrap' }}>
@@ -201,6 +280,17 @@ export function SignDocument({ id, onClose, onDone }) {
       });
     });
     if (!me) return boxes;
+    for (const n of notes) {
+      if (n.page !== page || !canSign) continue;
+      boxes.push(
+        <PageBox key={`n-${n.index}`} box={n} color="#e0a800" label="Note">
+          <span style={{ display: 'flex', gap: 4, alignItems: 'flex-start', fontSize: 11, lineHeight: 1.25, padding: '2px 4px', color: '#7a5b00', overflow: 'hidden' }}>
+            <IconNote size={12} style={{ flex: 'none', marginTop: 1 }} />
+            <span>{n.note}</span>
+          </span>
+        </PageBox>,
+      );
+    }
     for (const f of fields) {
       if (f.page !== page) continue;
       const label = labelFor(f);
@@ -245,6 +335,44 @@ export function SignDocument({ id, onClose, onDone }) {
             >
               {on ? '✓' : ''}
             </span>
+          </PageBox>,
+        );
+      } else if (f.kind === 'radio' && canSign) {
+        boxes.push(
+          <PageBox key={f.index} {...common} color={ok ? color : '#e8590c'}>
+            <span role="radiogroup" aria-label={label} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: '0 4px', fontSize: 12, ...INK }}>
+              {(f.options ?? []).map((o) => (
+                <label key={o} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                  <input
+                    type="radio"
+                    name={`esign-radio-${f.index}`}
+                    checked={values[f.index] === o}
+                    onFocus={() => setFocus(f.index)}
+                    onChange={() => setValues((x) => ({ ...x, [f.index]: o }))}
+                    style={{ margin: 0 }}
+                  />
+                  {o}
+                </label>
+              ))}
+            </span>
+          </PageBox>,
+        );
+      } else if (f.kind === 'attachment' && canSign) {
+        const got = files[f.index];
+        boxes.push(
+          <PageBox key={f.index} {...common} color={ok ? color : '#e8590c'}>
+            <button
+              type="button"
+              onClick={() => pickFile(f)}
+              disabled={uploading === f.index}
+              aria-label={got ? `Change file for ${label}` : `Add file: ${label}`}
+              style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, padding: '0 4px', width: '100%', fontSize: 12, fontWeight: 600, color: got ? '#2b8a3e' : ok ? color : '#e8590c', overflow: 'hidden', whiteSpace: 'nowrap' }}
+            >
+              <IconPaperclip size={13} style={{ flex: 'none' }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {uploading === f.index ? 'Adding…' : got ? got.name : `Add ${label}${isRequired(f) ? ' *' : ''}`}
+              </span>
+            </button>
           </PageBox>,
         );
       } else if (f.kind === 'select' && canSign) {
@@ -303,7 +431,9 @@ export function SignDocument({ id, onClose, onDone }) {
       ? 'Adopt your signature'
       : next.kind === 'initials'
         ? 'Add your initials'
-        : `Next: ${labelFor(next)}`;
+        : next.kind === 'attachment'
+          ? `Add: ${labelFor(next)}`
+          : `Next: ${labelFor(next)}`;
 
   return (
     <Modal
@@ -337,6 +467,27 @@ export function SignDocument({ id, onClose, onDone }) {
                 </Alert>
               ) : null}
 
+              {canSign && notes.length ? (
+                <Alert variant="light" color="yellow" icon={<IconNote {...ICON} />} title={notes.length > 1 ? 'Notes for you' : 'A note for you'}>
+                  <Stack gap={4}>
+                    {notes.map((n) => (
+                      <Text key={n.index} size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+                        {n.note}
+                      </Text>
+                    ))}
+                  </Stack>
+                </Alert>
+              ) : null}
+              <input
+                ref={filePick}
+                type="file"
+                hidden
+                accept="application/pdf,image/jpeg,image/png"
+                onChange={(e) => {
+                  upload(e.currentTarget.files?.[0]);
+                  e.currentTarget.value = '';
+                }}
+              />
               {canSign ? (
                 <Paper withBorder radius="md" p="md">
                   <Stack gap="sm">
@@ -365,6 +516,7 @@ export function SignDocument({ id, onClose, onDone }) {
                           <Text size="sm" style={{ flex: 1 }} truncate>
                             {labelFor(f)}
                             {!isRequired(f) ? ' (optional)' : ''}
+                            {f.kind === 'attachment' && files[f.index] ? `: ${files[f.index].name}` : ''}
                           </Text>
                           <Text size="xs" c="dimmed">
                             {f.page === -1 ? 'certificate' : `p. ${f.page + 1}`}

@@ -483,3 +483,73 @@ def test_people_sign_fill_or_get_a_copy_in_order_and_hr_fills_first(client, peop
     data = _api(client, 'get', f"/esign/requests/{req['id']}/signed", people['hr']).content
     assert len(esign_pdf.signature_report(data)) == 1                 # only Sita signed digitally
     assert _api(client, 'get', f"/esign/requests/{req['id']}/signed", viewer).status_code == 200   # the copy opens
+
+
+def test_company_title_radio_note_and_attachment_fields(client, people, demo):
+    """Part 2 fields: company and job title fill in from the record, a radio choice, a note to the signer (never
+    filled), and an attachment the signer uploads first (HR downloads it after; others cannot)."""
+    from hajiri.db.models import Employee
+    Employee.objects.filter(pk=demo['sita']).update(designation='Site Engineer')
+    file_id = _upload(client, people['hr'], _sample_pdf(1))
+    f = lambda **kw: {'x': 0.1, 'y': 0.1, 'w': 0.3, 'h': 0.03, 'page': 0, **kw}  # noqa: E731
+    placements = [
+        {**BOX, 'page': 0},                                                    # 0 signature
+        f(kind='company', y=0.2), f(kind='title', y=0.25),                     # 1, 2
+        f(kind='radio', label='Shift', options=['Day', 'Night'], y=0.3),       # 3
+        f(kind='note', note='Attach a clear copy of both sides.', y=0.35),     # 4
+        f(kind='attachment', label='Citizenship', y=0.4),                      # 5
+    ]
+    bad = [*placements[:3], f(kind='radio', label='Shift', options=['Day'], y=0.3)]
+    assert _api(client, 'post', '/esign/requests', people['hr'], {
+        'fileId': file_id, 'title': 'x', 'signers': [{'employeeId': demo['sita'], 'placements': bad}]}).status_code == 400
+    r = _api(client, 'post', '/esign/requests', people['hr'], {
+        'fileId': file_id, 'title': 'Joining form', 'send': True,
+        'signers': [{'employeeId': demo['sita'], 'placements': placements}]})
+    assert r.status_code == 201, r.content
+    rid = r.json()['request']['id']
+    me = _api(client, 'get', f'/esign/requests/{rid}', people['sita']).json()['request']['me']
+    assert me['facts']['jobTitle'] == 'Site Engineer' and me['facts']['company']
+    assert me['placements'][4]['note'] == 'Attach a clear copy of both sides.' and me['placements'][4]['required'] is False
+
+    # The file goes first; a wrong field, a wrong type, or someone else cannot add one.
+    pdf_url = 'data:application/pdf;base64,' + base64.b64encode(_sample_pdf(1)).decode()
+    up = lambda who, **kw: _api(client, 'post', f'/esign/requests/{rid}/attachments', who,  # noqa: E731
+                                {'index': 5, 'filename': 'citizenship.pdf', 'dataUrl': pdf_url, **kw})
+    assert up(people['sita'], index=3).status_code == 400
+    assert up(people['sita'], dataUrl='data:text/plain;base64,aGVsbG8=').status_code == 400
+    assert up(people['ram']).status_code == 404
+    res = up(people['sita'])
+    assert res.status_code == 201, res.content
+    fid = res.json()['fileId']
+
+    base = [{'index': 3, 'value': 'Night'}]
+    assert 'Citizenship' in _sign(client, people['sita'], rid, values=base).json()['error']           # required
+    assert _sign(client, people['sita'], rid, values=[*base, {'index': 4, 'value': 'x'}, {'index': 5, 'value': fid}]).status_code == 400
+    assert 'Shift' in _sign(client, people['sita'], rid, values=[{'index': 3, 'value': 'Evening'}, {'index': 5, 'value': fid}]).json()['error']
+    r = _sign(client, people['sita'], rid, values=[*base, {'index': 5, 'value': fid}])
+    assert r.status_code == 200 and r.json()['request']['status'] == 'completed', r.content
+    s = SignatureRequest.objects.get(pk=rid).signers.get()
+    assert s.field_values[1] and s.field_values[2] == 'Site Engineer' and s.field_values[3] == 'Night'
+    assert s.field_values[4] is None and s.field_values[5] == {'file': fid, 'name': 'citizenship.pdf'}
+
+    path = f'/esign/requests/{rid}/attachments/{s.id}/5'
+    got = _api(client, 'get', path, people['hr'])
+    assert got.status_code == 200 and got.content.startswith(b'%PDF')
+    assert _api(client, 'get', path, people['ram']).status_code == 404
+    assert _api(client, 'get', f'/esign/requests/{rid}/attachments/{s.id}/3', people['hr']).status_code == 404
+    data = _api(client, 'get', f'/esign/requests/{rid}/signed', people['hr']).content
+    assert esign_pdf.signature_report(data)[0]['intact']
+
+
+def test_saved_fields_are_kept_per_company_for_hr(client, people, demo):
+    fields = [{'name': 'Citizenship copy', 'kind': 'attachment', 'label': 'Citizenship', 'w': 0.3, 'h': 0.03},
+              {'name': 'Shift', 'kind': 'radio', 'label': 'Shift', 'options': [' Day ', 'Night'], 'w': 0.2, 'h': 0.03}]
+    r = _api(client, 'put', '/esign/saved-fields', people['hr'], {'fields': fields})
+    assert r.status_code == 200, r.content
+    assert r.json()['fields'][1]['options'] == ['Day', 'Night']
+    assert _api(client, 'get', '/esign/saved-fields', people['hr']).json()['fields'][0]['name'] == 'Citizenship copy'
+    assert _api(client, 'get', '/esign/saved-fields', people['sita']).status_code == 403
+    assert _api(client, 'put', '/esign/saved-fields', people['hr'],
+                {'fields': [{**fields[1], 'options': ['Only']}]}).status_code == 400
+    assert _api(client, 'put', '/esign/saved-fields', people['hr'],
+                {'fields': [{'name': 'Sig', 'kind': 'signature', 'w': 0.2, 'h': 0.05}]}).status_code == 400

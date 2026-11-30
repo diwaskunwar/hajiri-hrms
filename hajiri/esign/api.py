@@ -17,7 +17,9 @@ from hajiri.integrations.auth_api import _reauthenticate
 from hajiri.web.views import client_ip
 
 from . import services
-from .serializers import BulkIn, DeclineIn, RequestIn, SavedSignatureIn, SignIn, VoidIn
+from hajiri.files.parsers import json_parser
+
+from .serializers import AttachmentIn, BulkIn, DeclineIn, RequestIn, SavedFieldsIn, SavedSignatureIn, SignIn, VoidIn
 
 FILE = {(200, 'application/pdf'): OpenApiTypes.BINARY}
 
@@ -201,3 +203,28 @@ class VerifyView(ApiView):
     @extend_schema(operation_id='esign_request_verify', responses=dict)
     def get(self, request, id):
         return Response(services.verify(request.user, id))
+
+
+class AttachmentView(ApiView):
+    """A file the signer adds to an attachment field, before signing."""
+    parser_classes = [json_parser(4_400_000)]
+
+    @extend_schema(operation_id='esign_request_attachment', request=AttachmentIn, responses={201: dict})
+    def post(self, request, id):
+        return Response(services.add_attachment(request.user, id, request.data), status=status.HTTP_201_CREATED)
+
+
+class AttachmentFileView(ApiView):
+    @extend_schema(operation_id='esign_request_attachment_file', responses={(200, 'application/octet-stream'): OpenApiTypes.BINARY})
+    def get(self, request, id, signer_id, index):
+        return stored_file_response(services.attachment_file(request.user, id, signer_id, index))
+
+
+class SavedFieldsView(ApiView):
+    @extend_schema(operation_id='esign_saved_fields', responses=dict)
+    def get(self, request):
+        return Response({'fields': services.saved_fields(request.user)})
+
+    @extend_schema(operation_id='esign_saved_fields_update', request=SavedFieldsIn, responses=dict)
+    def put(self, request):
+        return Response({'fields': services.set_saved_fields(request.user, request.data)})

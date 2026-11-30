@@ -22,12 +22,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const W = 900;
 const H = 300;
 const INKS = { black: '#111827', blue: '#1e3a8a' };
+/** Typed styles: handwriting fonts (bundled) and plain ones (the computer's own, with fallbacks). */
 export const SIGNATURE_FONTS = [
-  { family: 'Great Vibes', label: 'Great Vibes' },
-  { family: 'Dancing Script', label: 'Dancing Script' },
-  { family: 'Allura', label: 'Allura' },
-  { family: 'Caveat', label: 'Caveat' },
+  { family: 'Great Vibes', label: 'Great Vibes', stack: '"Great Vibes", cursive', group: 'Handwriting' },
+  { family: 'Dancing Script', label: 'Dancing Script', stack: '"Dancing Script", cursive', group: 'Handwriting' },
+  { family: 'Allura', label: 'Allura', stack: 'Allura, cursive', group: 'Handwriting' },
+  { family: 'Caveat', label: 'Caveat', stack: 'Caveat, cursive', group: 'Handwriting' },
+  { family: 'Times New Roman', label: 'Times New Roman', stack: '"Times New Roman", Times, "Liberation Serif", serif', group: 'Plain' },
+  { family: 'Georgia', label: 'Georgia', stack: 'Georgia, "DejaVu Serif", serif', group: 'Plain' },
+  { family: 'Arial', label: 'Arial', stack: 'Arial, Helvetica, "Liberation Sans", sans-serif', group: 'Plain' },
+  { family: 'Courier New', label: 'Courier New', stack: '"Courier New", Courier, "Liberation Mono", monospace', group: 'Plain' },
 ];
+const stackOf = (family) => SIGNATURE_FONTS.find((f) => f.family === family)?.stack ?? `"${family}", cursive`;
 const UPLOAD_MAX = 5 * 1024 * 1024;
 
 /** The non-transparent part of a canvas, as a new PNG data URL with a small margin; null when it is empty. */
@@ -106,7 +112,7 @@ export async function typedPng(text, family = SIGNATURE_FONTS[0].family, ink = '
   canvas.width = 480;
   canvas.height = 200;
   const c = canvas.getContext('2d');
-  c.font = `110px "${family}", cursive`;
+  c.font = `110px ${stackOf(family)}`;
   c.fillStyle = INKS[ink];
   c.fillText(text, 30, 140);
   return trimmedPng(canvas);
@@ -300,7 +306,7 @@ function TypePad({ defaultName, onChange, nameLabel }) {
         if (!text) return;
         let size = Math.round(canvas.height * 0.48);
         do {
-          c.font = `${size}px "${family}", cursive`;
+          c.font = `${size}px ${stackOf(family)}`;
           size -= 4;
         } while (c.measureText(text).width > canvas.width * 0.88 && size > 18);
         c.fillStyle = INKS[ink];
@@ -328,33 +334,40 @@ function TypePad({ defaultName, onChange, nameLabel }) {
   return (
     <Stack gap="xs">
       <TextInput label={nameLabel} value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={60} autoFocus />
-      <SimpleGrid cols={2} spacing="xs">
-        {SIGNATURE_FONTS.map((f) => (
-          <UnstyledButton
-            key={f.family}
-            onClick={() => setFont(f.family)}
-            aria-label={`Style ${f.label}`}
-            style={{
-              border: `2px solid ${font === f.family ? 'var(--mantine-color-blue-5)' : 'var(--mantine-color-gray-3)'}`,
-              borderRadius: 8,
-              background: '#fff',
-              height: 64,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden',
-            }}
-          >
-            {previews[f.family] ? (
-              <img src={previews[f.family]} alt="" style={{ maxWidth: '95%', maxHeight: 56 }} />
-            ) : (
-              <Text c="dimmed" size="xs">
-                {f.label}
-              </Text>
-            )}
-          </UnstyledButton>
-        ))}
-      </SimpleGrid>
+      {['Handwriting', 'Plain'].map((g) => (
+        <div key={g}>
+          <Text size="xs" fw={600} c="dimmed" mb={4}>
+            {g}
+          </Text>
+          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
+            {SIGNATURE_FONTS.filter((f) => f.group === g).map((f) => (
+              <UnstyledButton
+                key={f.family}
+                onClick={() => setFont(f.family)}
+                aria-label={`Style ${f.label}`}
+                style={{
+                  border: `2px solid ${font === f.family ? 'var(--mantine-color-blue-5)' : 'var(--mantine-color-gray-3)'}`,
+                  borderRadius: 8,
+                  background: '#fff',
+                  height: 56,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                }}
+              >
+                {previews[f.family] ? (
+                  <img src={previews[f.family]} alt="" style={{ maxWidth: '95%', maxHeight: 48 }} />
+                ) : (
+                  <Text c="dimmed" size="xs">
+                    {f.label}
+                  </Text>
+                )}
+              </UnstyledButton>
+            ))}
+          </SimpleGrid>
+        </div>
+      ))}
       <Group gap="xs">
         {Object.entries(INKS).map(([k, v]) => (
           <UnstyledButton key={k} onClick={() => setInk(k)} aria-label={`${k} ink`}>

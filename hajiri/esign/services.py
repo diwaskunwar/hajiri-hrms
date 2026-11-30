@@ -36,12 +36,17 @@ from hajiri.files.store import ParsedFile, attach_file, file_meta, parse_upload,
 from hajiri.notifications.service import notify, user_id_for_employee
 
 from . import pdf
-from .serializers import BulkIn, DeclineIn, RequestIn, SavedSignatureIn, SignIn, VoidIn
+from .serializers import (AttachmentIn, BulkIn, DeclineIn, RequestIn, SavedFieldsIn, SavedSignatureIn, SignIn,
+                          VoidIn)
 
 APPROVAL_KIND = 'esign_signature'
 CONSENT = 'I have read this document and agree to sign it electronically. My electronic signature is as binding as my handwritten signature.'
 MAX_SIGNERS = 20
 SIGNATURE_IMAGE_MAX = 512 * 1024
+#: A file added to an attachment field (one request each: the host takes at most about 4.5 MB per request).
+ATTACHMENT_MAX = 3 * 1024 * 1024
+ATTACHMENT_TYPES = ('application/pdf', 'image/jpeg', 'image/png')
+SAVED_FIELDS_KEY = 'esign.savedFields'
 OPEN = ('draft', 'sent')
 
 
@@ -101,6 +106,10 @@ def _out(r: SignatureRequest, signers: list[SignatureSigner] | None = None, *, f
     signers = _signers(r) if signers is None else signers
     turn = _turn(r, signers)
     mine = next((s for s in signers if str(s.user_id) == str(me)), None) if me else None
+    out_me = None
+    if mine:
+        out_me = _signer_out(mine, turn, full=True)
+        out_me['facts'] = _facts(mine)   # what the company and job title fields fill in for them
     return {
         'id': str(r.id), 'title': r.title, 'message': r.message, 'status': r.status, 'sequential': r.sequential,
         'dueOn': r.due_on.isoformat() if r.due_on else None, 'pageCount': r.page_count,
@@ -110,8 +119,17 @@ def _out(r: SignatureRequest, signers: list[SignatureSigner] | None = None, *, f
         'signed': sum(1 for s in signers if s.status == 'signed'), 'total': sum(1 for s in signers if s.role != 'view'),
         'prefilled': r.prefilled,
         'signers': [_signer_out(s, turn, full=full) for s in signers],
-        'me': _signer_out(mine, turn, full=True) if mine else None,
+        'me': out_me,
     }
+
+
+def _facts(s: SignatureSigner) -> dict:
+    """The signer's company and job title (filled into company and job title fields)."""
+    from hajiri.db.models import Company
+    company_id = str(s.request.company_id)
+    title = Employee.objects.for_company(company_id).filter(pk=s.employee_id).values_list('designation', flat=True).first()
+    name = Company.objects.for_company(company_id).values_list('name_en', flat=True).first()
+    return {'company': name or '', 'jobTitle': title or ''}
 
 
 def _hr_or_signer(user: AuthUser, r: SignatureRequest) -> SignatureSigner | None:
@@ -573,16 +591,33 @@ def _approval_payload(r: SignatureRequest, s: SignatureSigner, signed_at_iso: st
 
 
 IMAGE_KINDS = ('signature', 'initials')
+#: Filled in for the signer (they may change them); always required.
+AUTO_KINDS = ('name', 'email', 'date', 'company', 'title')
 #: Names used in messages for fields without a label.
-KIND_NAMES = {'name': 'Name', 'email': 'Email', 'date': 'Date', 'text': 'A text field', 'number': 'A number field',
-              'checkbox': 'A checkbox', 'select': 'A dropdown'}
+KIND_NAMES = {'name': 'Name', 'email': 'Email', 'date': 'Date', 'company': 'Company', 'title': 'Job title',
+              'text': 'A text field', 'number': 'A number field', 'checkbox': 'A checkbox', 'select': 'A dropdown',
+              'radio': 'A choice', 'attachment': 'An attachment'}
+
+
+def _attachment_value(signer: SignatureSigner, index: int, file_id: str) -> dict:
+    """The file this signer added for this attachment field ({file, name}); anything else is refused."""
+    from hajiri.db.models import StoredFile
+    f = (StoredFile.objects.for_company(str(signer.request.company_id))
+         .filter(pk=parse_uuid(file_id), purpose='esign_attachment', attached_to=f'signature_signer:{signer.id}:{index}')
+         .values('id', 'filename').first()) if file_id else None
+    if not f:
+        raise BadRequestError('Add the file again: it was not found.')
+    return {'file': str(f['id']), 'name': f['filename']}
 
 
 def _field_values(signer: SignatureSigner, given: list[dict]) -> list:
-    """One entry per placement: None for signature and initials boxes, the value for the others ('true' for a ticked
-    checkbox). Name, email and date are always required; the others when HR marked them so. Numbers must be numbers
-    and dropdown answers one of the choices; values for image boxes or unknown indexes are refused."""
+    """One entry per placement: None for signature, initials and note boxes, the value for the others ('true' for a
+    ticked checkbox, {file, name} for an attachment). Name, email, date, company and job title are always required
+    (company and job title are filled in from the record when left empty); the others when HR marked them so.
+    Numbers must be numbers and choices one of the options; values for image or note boxes or unknown indexes are
+    refused."""
     import re
+    facts = None
     typed = {}
     for v in given:
         if v['index'] in typed:
@@ -591,25 +626,36 @@ def _field_values(signer: SignatureSigner, given: list[dict]) -> list:
     out = []
     for i, p in enumerate(signer.placements):
         kind = p.get('kind', 'signature')
-        if kind in IMAGE_KINDS:
+        if kind in IMAGE_KINDS or kind == 'note':
             if i in typed:
-                raise BadRequestError('A signature or initials box cannot take text.')
+                raise BadRequestError('A signature, initials or note box cannot take text.')
             out.append(None)
             continue
         value = typed.pop(i, '')
         label = p.get('label') or KIND_NAMES.get(kind, 'A field')
+        if kind == 'attachment':
+            if value:
+                out.append(_attachment_value(signer, i, value))
+            elif p.get('required', True):
+                raise BadRequestError(f'Add "{label}" before signing.')
+            else:
+                out.append(None)
+            continue
+        if kind in ('company', 'title') and not value:
+            facts = facts or _facts(signer)
+            value = facts['company' if kind == 'company' else 'jobTitle']
         if kind == 'checkbox':
             if value not in ('', 'true', 'false'):
                 raise BadRequestError(f'"{label}" can only be ticked or not.')
             value = 'true' if value == 'true' else ''
-        if not value and (kind in ('name', 'email', 'date') or p.get('required', True)):
+        if not value and (kind in AUTO_KINDS or p.get('required', True)):
             raise BadRequestError(f'Tick "{label}" before signing.' if kind == 'checkbox'
                                   else f'Fill in "{label}" before signing.')
         if value and kind == 'number' and not re.fullmatch(r'-?[\d,]*\.?\d+', value):
             raise BadRequestError(f'"{label}" must be a number.')
         if value and kind == 'email' and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', value):
             raise BadRequestError(f'"{label}" must be an email address.')
-        if value and kind == 'select' and value not in (p.get('options') or []):
+        if value and kind in ('select', 'radio') and value not in (p.get('options') or []):
             raise BadRequestError(f'Choose one of the options for "{label}".')
         out.append(value or None)
     if typed:
@@ -847,3 +893,74 @@ def delete_my_signature(user: AuthUser) -> dict:
     if n:
         audit('esign_signature_removed', 'saved_signature', actor_id=user.id, row_id=user.id)
     return {'signature': None, 'updatedAt': None}
+
+
+# ---------------------------------------------------------------- attachments (files a signer adds)
+
+@transaction.atomic
+def add_attachment(user: AuthUser, request_id: str, body: dict) -> dict:
+    """Store a file for one of the signer's attachment fields before they sign (one file per request, so large ones
+    fit). Returns {fileId, name, bytes}; signing then sends the fileId as that field's value."""
+    b = validate(AttachmentIn, body)
+    company_id = company_id_of(user)
+    r = _load(company_id, request_id)
+    signers = _signers(r)
+    mine = next((s for s in signers if str(s.user_id) == str(user.id)), None)
+    if mine is None or r.status == 'draft':
+        raise NotFoundError('document not found')
+    if r.status != 'sent' or mine.status != 'pending' or mine.role == 'view' or str(mine.id) not in _turn(r, signers):
+        raise ConflictError('This document cannot take files now.')
+    i = b['index']
+    if i >= len(mine.placements) or mine.placements[i].get('kind') != 'attachment':
+        raise BadRequestError('That field does not take a file.')
+    f = parse_upload(b['dataUrl'], allowed=ATTACHMENT_TYPES, max_bytes=ATTACHMENT_MAX)
+    name = ''.join(c if c.isalnum() or c in ' ._-()' else '_' for c in b['filename'])[:120] or 'file'
+    stored = save_file(company_id=company_id, purpose='esign_attachment', filename=name, file=f, uploaded_by=user.id,
+                       attached_to=f'signature_signer:{mine.id}:{i}')
+    return {'fileId': stored['id'], 'name': name, 'bytes': len(f.data)}
+
+
+def attachment_file(user: AuthUser, request_id: str, signer_id: str, index: int) -> dict:
+    """A file a signer added (after they signed): for HR, and for that signer."""
+    company_id = company_id_of(user)
+    r = _load(company_id, request_id)
+    s = next((x for x in _signers(r) if str(x.id) == signer_id), None)
+    if s is None or (not has_role(user, 'hr') and str(s.user_id) != str(user.id)):
+        raise NotFoundError('file not found')
+    v = (s.field_values or [None] * (index + 1))[index] if index < len(s.field_values or []) else None
+    if not isinstance(v, dict) or not v.get('file'):
+        raise NotFoundError('file not found')
+    f = read_file(company_id, v['file'])
+    return {**f, 'filename': v.get('name') or f.get('filename')}
+
+
+# ---------------------------------------------------------------- saved fields (HR's own field library)
+
+def saved_fields(user: AuthUser) -> list[dict]:
+    from hajiri.core.settings_store import get_setting
+    _require_hr(user)
+    v = get_setting(company_id_of(user), SAVED_FIELDS_KEY, [])
+    return v if isinstance(v, list) else []
+
+
+def set_saved_fields(user: AuthUser, body: dict) -> list[dict]:
+    from hajiri.core.settings_store import put_setting
+    _require_hr(user)
+    company_id = company_id_of(user)
+    fields = validate(SavedFieldsIn, body)['fields']
+    clean = []
+    for f in fields:
+        f = dict(f)
+        if f['kind'] in ('select', 'radio'):
+            f['options'] = [o.strip() for o in f.get('options') or [] if o.strip()]
+            if len(f['options']) < 2:
+                raise BadRequestError(f'"{f["name"]}" needs at least two options.')
+        else:
+            f.pop('options', None)
+        if f['kind'] != 'note':
+            f.pop('note', None)
+        clean.append(f)
+    with transaction.atomic():
+        put_setting(company_id, SAVED_FIELDS_KEY, clean, updated_by=user.id)
+        audit('update', 'company_setting', actor_id=user.id, row_id=None, after={'key': SAVED_FIELDS_KEY, 'count': len(clean)})
+    return clean

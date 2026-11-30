@@ -28,4 +28,8 @@ urlpatterns = [
     path(f'{P}/requests/<str:id>/sign', api.SignView.as_view(), name='api_esign_sign'),
     path(f'{P}/requests/<str:id>/decline', api.DeclineView.as_view(), name='api_esign_decline'),
     path(f'{P}/requests/<str:id>/verify', api.VerifyView.as_view(), name='api_esign_verify'),
+    path(f'{P}/requests/<str:id>/attachments', api.AttachmentView.as_view(), name='api_esign_attachment'),
+    path(f'{P}/requests/<str:id>/attachments/<str:signer_id>/<int:index>', api.AttachmentFileView.as_view(),
+         name='api_esign_attachment_file'),
+    path(f'{P}/saved-fields', api.SavedFieldsView.as_view(), name='api_esign_saved_fields'),
 ]

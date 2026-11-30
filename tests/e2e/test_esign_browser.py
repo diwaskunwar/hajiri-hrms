@@ -457,7 +457,7 @@ def test_hr_writes_a_letter_in_the_editor_and_places_fields(new_page, setup, log
     sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.75})    # Ram's signature (first signer)
     page.get_by_role('button', name='Sita Sharma').first.click()                   # new fields go to Sita
     sheet.click(position={'x': box['width'] * 0.7, 'y': box['height'] * 0.75})
-    page.get_by_role('button', name='Date', exact=True).click()
+    page.get_by_role('button', name='Date signed', exact=True).click()
     sheet.click(position={'x': box['width'] * 0.7, 'y': box['height'] * 0.85})
     page.wait_for_timeout(300)
     page.screenshot(path=str(shots / 'esign-letter-fields.png'))
@@ -507,7 +507,7 @@ def test_issue_a_letter_edit_it_and_send_it_for_signing(new_page, setup):
     sheet = page.locator('[data-page="0"]')
     box = sheet.bounding_box()
     sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.8})    # her signature
-    wizard.get_by_role('button', name='Date', exact=True).click()
+    wizard.get_by_role('button', name='Date signed', exact=True).click()
     sheet.click(position={'x': box['width'] * 0.7, 'y': box['height'] * 0.8})
     wizard.get_by_role('button', name='Next').click()
     wizard.get_by_role('button', name='Send', exact=True).click()
@@ -551,4 +551,78 @@ def test_issue_a_blank_letter_typed_by_hr(new_page, setup):
     page.get_by_text('issued.').first.wait_for(timeout=15000)
     row = IssuedLetter.objects.get(subject='Thank you note')
     assert row.template_id is None and row.template_code == 'custom' and 'hard work this year' in row.html
+    assert errors == []
+
+
+def test_signer_fills_choice_attachment_and_sees_note_and_company(new_page, setup):
+    """Part 2 fields on the signer's screen: a note to read, company and job title filled in, a radio choice, and an
+    attachment uploaded straight away; the signed record keeps the file."""
+    from hajiri.db.models import Employee
+    base, client, hr, sita, demo = setup
+    Employee.objects.filter(pk=demo['sita']).update(designation='Site Engineer')
+    f = lambda **kw: {'x': 0.1, 'y': 0.1, 'w': 0.35, 'h': 0.03, 'page': 0, **kw}  # noqa: E731
+    rid = _send(client, hr, demo['sita'], [
+        BOX, f(kind='company', y=0.2), f(kind='title', y=0.25),
+        f(kind='radio', label='Shift', options=['Day', 'Night'], y=0.3),
+        f(kind='note', note='Attach both sides of your citizenship.', y=0.35, h=0.04),
+        f(kind='attachment', label='Citizenship', y=0.42)])
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, sita.email)
+    _open_document(page, base)
+    page.get_by_text('Attach both sides of your citizenship.').first.wait_for()
+    assert page.get_by_role('textbox', name='Job title', exact=True).input_value() == 'Site Engineer'
+    page.get_by_role('button', name='Adopt your signature').click()
+    page.locator('.mantine-SegmentedControl-label', has_text='Type').click()
+    page.get_by_label('Your full name').fill('Sita Sharma')
+    page.get_by_role('button', name='Adopt signature').click()
+    page.get_by_role('radio', name='Night').check()
+    with page.expect_file_chooser() as fc:
+        page.get_by_role('button', name='Add file: Citizenship').click()
+    fc.value.set_files(files=[{'name': 'citizenship.pdf', 'mimeType': 'application/pdf', 'buffer': _sample_pdf(1)}])
+    page.get_by_role('button', name='Change file for Citizenship').wait_for(timeout=15000)
+    _finish(page)
+    s = SignatureRequest.objects.get(pk=rid).signers.get()
+    assert s.status == 'signed'
+    assert s.field_values[2] == 'Site Engineer' and s.field_values[3] == 'Night' and s.field_values[4] is None
+    assert s.field_values[5]['name'] == 'citizenship.pdf'
+    assert errors == []
+
+
+def test_editor_groups_fields_and_saves_one_to_reuse(new_page, setup):
+    """Send a document → Place fields: the field list is grouped; a choice field set up once is saved and placed
+    again from Saved fields."""
+    base, client, hr, sita, demo = setup
+    page = new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _sign_in(page, base, hr.email)
+    page.goto(f'{base}/employees/signatures')
+    page.get_by_role('button', name='Send a document').click()
+    wizard = page.get_by_role('dialog', name='Send a document for signing')
+    wizard.locator('input[type=file]').set_input_files(
+        files=[{'name': 'Form.pdf', 'mimeType': 'application/pdf', 'buffer': _sample_pdf(1)}])
+    wizard.get_by_role('textbox', name='Title').fill('Joining form')
+    wizard.get_by_role('button', name='Next').click()
+    _add_people(page, 'Sita Sharma (E001)')
+    wizard.get_by_role('button', name='Next').click()
+    page.wait_for_selector('[data-page="0"]', timeout=15000)
+    for heading in ('Signing', 'About them', 'They fill in'):
+        expect(wizard.get_by_text(heading, exact=True)).to_be_visible()
+    sheet = page.locator('[data-page="0"]')
+    box = sheet.bounding_box()
+    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.8})          # her signature
+    wizard.get_by_role('button', name='Choice', exact=True).click()
+    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.3})
+    wizard.get_by_role('textbox', name='Field label').fill('Shift')
+    wizard.get_by_role('textbox', name='Options').fill('Day\nNight')
+    wizard.get_by_role('button', name='Save to my fields').click()
+    wizard.get_by_role('textbox', name='Name it').fill('Shift choice')
+    wizard.get_by_role('button', name='Save', exact=True).click()
+    page.get_by_text('Saved as "Shift choice"').first.wait_for()
+    wizard.get_by_role('button', name='Close field settings').click()
+    wizard.get_by_role('button', name='Shift choice', exact=True).click()
+    sheet.click(position={'x': box['width'] * 0.3, 'y': box['height'] * 0.5})
+    expect(wizard.get_by_role('textbox', name='Field label')).to_have_value('Shift')
     assert errors == []

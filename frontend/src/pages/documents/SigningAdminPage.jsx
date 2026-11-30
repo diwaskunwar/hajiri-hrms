@@ -22,6 +22,7 @@ import {
   IconDownload,
   IconFileText,
   IconLink,
+  IconPaperclip,
   IconRepeat,
   IconSend,
   IconShieldCheck,
@@ -368,6 +369,26 @@ function RequestDrawer({ id, onClose, onChanged, onEdit }) {
                     ) : null}
                   </Group>
                 </Group>
+                {(s.fieldValues ?? []).some((v) => v && typeof v === 'object' && v.file) ? (
+                  <Group gap={6} mt={6}>
+                    {(s.fieldValues ?? []).map((v, idx) =>
+                      v && typeof v === 'object' && v.file ? (
+                        <Button
+                          key={idx}
+                          component="a"
+                          href={esign.attachmentUrl(r.id, s.id, idx)}
+                          target="_blank"
+                          rel="noopener"
+                          size="compact-xs"
+                          variant="light"
+                          leftSection={<IconPaperclip size={12} />}
+                        >
+                          {(s.placements?.[idx]?.label ? `${s.placements[idx].label}: ` : '') + v.name}
+                        </Button>
+                      ) : null,
+                    )}
+                  </Group>
+                ) : null}
               </Paper>
             ))}
           </Stack>

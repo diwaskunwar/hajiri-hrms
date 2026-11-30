@@ -182,7 +182,7 @@ export function PageBox({ box, color, label, onClick, dashed, children, id, high
  * A box HR can drag to move and pull by its corner to resize; changes are reported as fractions of the page.
  * A click without moving calls onSelect; the × button calls onRemove.
  */
-export function EditableBox({ box, color, label, selected, onChange, onSelect, onRemove, id }) {
+export function EditableBox({ box, color, label, icon: Icon, selected, onChange, onSelect, onRemove, id }) {
   const ref = useRef(null);
   const drag = useRef(null);
 
@@ -235,9 +235,12 @@ export function EditableBox({ box, color, label, selected, onChange, onSelect, o
       title={`${label}: drag to move, pull the corner to resize`}
       style={{
         ...pos(box),
-        border: `2px ${selected ? 'solid' : 'dashed'} ${color}`,
-        background: `${color}1f`,
-        borderRadius: 4,
+        // A solid tinted box with a strong left edge (the person's colour), like the big signing tools.
+        border: `1px solid ${color}${selected ? '' : '80'}`,
+        borderLeft: `3px solid ${color}`,
+        background: `${color}${selected ? '33' : '22'}`,
+        boxShadow: selected ? `0 0 0 2px ${color}55` : 'none',
+        borderRadius: 3,
         cursor: 'move',
         touchAction: 'none',
         userSelect: 'none',
@@ -256,9 +259,14 @@ export function EditableBox({ box, color, label, selected, onChange, onSelect, o
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 3,
+          minWidth: 0,
         }}
       >
-        {label}
+        {Icon ? <Icon size={12} stroke={2} style={{ flex: 'none' }} /> : null}
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
       </span>
       <button
         type="button"

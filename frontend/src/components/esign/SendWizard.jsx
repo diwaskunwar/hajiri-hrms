@@ -134,14 +134,15 @@ export function SendWizard({ draft: initialDraft, startStep = 0, prefill, onClos
   const hasSig = (r) => r.placements.some((b) => kindOf(b) === 'signature');
   const actors = roles.filter((r) => !r.me);
   const needsSig = actors.filter((r) => (r.role ?? 'sign') === 'sign' && !hasSig(r));
-  const noFields = actors.filter((r) => r.role === 'fill' && !r.placements.length);
+  const noFields = actors.filter((r) => r.role === 'fill' && !r.placements.some((b) => kindOf(b) !== 'note'));
   const unfilled = prefilled.filter((b) => (kindOf(b) === 'checkbox' ? false : !(b.value ?? '').trim()));
   const unnamed = roles.filter((r) => !r.me).flatMap((r) =>
     r.placements.filter((b) => FIELD_TYPES[kindOf(b)].labelled && kindOf(b) !== 'checkbox' && !(b.label ?? '').trim()),
   );
   const badSelect = roles.flatMap((r) =>
-    r.placements.filter((b) => kindOf(b) === 'select' && (b.options ?? []).filter((o) => o.trim()).length < 2),
+    r.placements.filter((b) => FIELD_TYPES[kindOf(b)].choices && (b.options ?? []).filter((o) => o.trim()).length < 2),
   );
+  const emptyNote = roles.flatMap((r) => r.placements.filter((b) => kindOf(b) === 'note' && !(b.note ?? '').trim()));
   const blockers = [
     fromLetter
       ? !letterHasText
@@ -170,10 +171,12 @@ export function SendWizard({ draft: initialDraft, startStep = 0, prefill, onClos
           : unfilled.length
             ? 'Fill in your own fields (Me) or remove them.'
             : unnamed.length
-          ? 'Give every text, number and dropdown field a label, so people know what to fill in.'
+          ? 'Give every text, number, choice, dropdown and attachment field a label, so people know what to fill in.'
           : badSelect.length
-            ? 'Every dropdown needs at least two choices.'
-            : null,
+            ? 'Every choice and dropdown needs at least two options.'
+            : emptyNote.length
+              ? 'Write every note, or remove it.'
+              : null,
     null,
   ];
   const canLeave = (i) => !blockers[i];
